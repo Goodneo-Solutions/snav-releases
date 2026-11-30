@@ -17,6 +17,7 @@ own will follow over the same core.
 
 ## Versions
 
+- **0.1.1** (2026-11-30): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/0.1.1).
 - **0.1.0** (2026-11-30): first release — a whole run guided in its own order, rerouting, spoken guidance in 14
   languages, arrival, stops skipped or changed, faster routes with live traffic; the Flutter guidance screen over the
   sMap SDK.
