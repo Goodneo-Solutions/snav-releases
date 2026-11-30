@@ -1,0 +1,45 @@
+# sNav's release workflow (Goodneo-Solutions/sNav, .github/workflows/release.yml) pushes a release's native libraries
+# to the branch upload/<version> here, with release.json (the version and its notes). This turns that branch into the
+# GitHub Release <version> on main (the files as its assets; a release already there gets them replaced), adds the
+# version to the README's list, and deletes the branch.
+name: publish release
+
+on:
+  push:
+    branches: ['upload/**']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version release.json)
+          [ "upload/$version" = "$GITHUB_REF_NAME" ] || { echo "branch $GITHUB_REF_NAME does not match $version"; exit 1; }
+          jq -r .notes release.json > notes.md
+          files="snav_core.xcframework.zip snav-android-jniLibs.zip snav.h SHA256SUMS"
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh release upload "$version" $files --clobber
+          else
+            gh release create "$version" $files --target main --title "sNav $version" --notes-file notes.md
+          fi
+      - name: The version in the README
+        run: |
+          version=$(jq -r .version release.json)
+          day=$(date -u +%F)
+          git fetch -q origin main && git checkout -q -B main origin/main
+          if ! grep -q "^- \*\*$version\*\*" README.md; then
+            awk -v line="- **$version** ($day): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/$version)." \
+              '{print} /^## Versions/ {getline; print; print line; next}' README.md > README.tmp && mv README.tmp README.md
+            git config user.name "sNav release"
+            git config user.email "noreply@superroute.ca"
+            git commit -qam "sNav $version" && git push -q origin main
+          fi
+      - name: Delete the upload branch
+        run: git push origin --delete "$GITHUB_REF_NAME"
