@@ -12,7 +12,7 @@ https://open.superroute.ca/developer/snav
 | Platform | Install |
 |---|---|
 | iOS 15+ and macOS 12+ (Swift Package Manager) | `.package(url: "https://github.com/Goodneo-Solutions/snav-releases", from: "<version>")`, product `SNav` |
-| Android 6.0+ (API 23, Gradle) | repository `https://goodneo-solutions.github.io/snav-releases/maven`; `implementation("ca.superroute:snav:<version>")`, Compose: `ca.superroute:snav-compose` |
+| Android 6.0+ (API 23, Gradle) | repository `https://goodneo-solutions.github.io/snav-releases/maven`; `implementation("ca.superroute:snav:<version>")`, Compose: `ca.superroute:snav-compose`, Android Auto: `ca.superroute:snav-car` |
 | Web (JavaScript) | `npm install @superrouteca/snav @superrouteca/smap` |
 | React | `npm install @superrouteca/snav-react @superrouteca/snav @superrouteca/smap` |
 | React Native | `npm install @superrouteca/snav-react-native` |
