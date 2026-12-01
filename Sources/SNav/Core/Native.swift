@@ -1,0 +1,63 @@
+import Foundation
+internal import snav_core
+
+/// The Rust core's C ABI (core/snav-ffi/include/snav.h) for one controller handle. Every call returns the events it
+/// caused as a JSON array; the strings are freed here. A handle is used from one thread at a time (the controller
+/// keeps it on the main actor).
+final class SNavNative {
+    private let h: OpaquePointer
+
+    /// A handle with `options` (NavOptions), nil when the core cannot read them.
+    init?(options: Data) {
+        guard let p = SNavNative.withText(options, { snav_new($0) }) else { return nil }
+        h = p
+    }
+
+    deinit { snav_free(h) }
+
+    func start(_ params: Data) -> Data { SNavNative.withText(params) { SNavNative.take(snav_start(h, $0)) } }
+
+    func update(lng: Double, lat: Double, speed: Double?, course: Double?, accuracy: Double?, time: Int64) -> Data {
+        SNavNative.take(snav_update(h, lng, lat, speed ?? .nan, course ?? .nan, accuracy ?? .nan, time))
+    }
+
+    func answer(_ id: UInt64, _ body: Data) -> Data { SNavNative.withText(body) { SNavNative.take(snav_route_answer(h, id, $0)) } }
+
+    func failed(_ id: UInt64) -> Data { SNavNative.take(snav_route_failed(h, id)) }
+
+    func setStops(_ stops: Data) -> Data { SNavNative.withText(stops) { SNavNative.take(snav_set_stops(h, $0)) } }
+
+    func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
+
+    func stop() -> Data { SNavNative.take(snav_stop(h)) }
+
+    func stopsLeft() -> Data { SNavNative.take(snav_stops_left(h)) }
+
+    // MARK: calls without a handle
+
+    static func languageFor(_ tag: String) -> String {
+        String(decoding: withText(Data(tag.utf8)) { take(snav_language_for($0)) }, as: UTF8.self)
+    }
+
+    static func routeParse(_ body: Data) -> Data { withText(body) { take(snav_route_parse($0)) } }
+
+    static var version: String { String(cString: snav_version()) }
+
+    // MARK: strings
+
+    /// A string the core returned, read and freed.
+    private static func take(_ p: UnsafeMutablePointer<CChar>?) -> Data {
+        guard let p else { return Data("null".utf8) }
+        defer { snav_free_string(p) }
+        return Data(bytes: p, count: strlen(p))
+    }
+
+    /// `data` as a NUL-terminated C string for the length of `body`.
+    private static func withText<T>(_ data: Data, _ body: (UnsafePointer<CChar>) -> T) -> T {
+        var bytes = [CChar](repeating: 0, count: data.count + 1)
+        data.withUnsafeBytes { raw in
+            for (i, b) in raw.enumerated() { bytes[i] = CChar(bitPattern: b) }
+        }
+        return bytes.withUnsafeBufferPointer { body($0.baseAddress!) }
+    }
+}

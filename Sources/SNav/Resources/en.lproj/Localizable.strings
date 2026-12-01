@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "Arriving";
+"snav.rerouting" = "Finding a new route…";
+"snav.loading" = "Loading the route…";
+"snav.failed" = "The route could not be loaded.";
+"snav.stops_left" = "Stops left: %d";
+"snav.end" = "End of the run";
+"snav.stop_number" = "Stop %@";
+"snav.faster_route" = "Faster route available: %@ less";
+"snav.take" = "Take it";
+"snav.keep" = "Keep this route";
+"snav.mute" = "Mute voice";
+"snav.unmute" = "Turn voice on";

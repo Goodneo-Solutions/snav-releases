@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "Ankunft";
+"snav.rerouting" = "Neue Route wird gesucht…";
+"snav.loading" = "Route wird geladen…";
+"snav.failed" = "Die Route konnte nicht geladen werden.";
+"snav.stops_left" = "Verbleibende Stopps: %d";
+"snav.end" = "Ende der Tour";
+"snav.stop_number" = "Stopp %@";
+"snav.faster_route" = "Schnellere Route verfügbar: %@ weniger";
+"snav.take" = "Übernehmen";
+"snav.keep" = "Diese Route beibehalten";
+"snav.mute" = "Sprachausgabe aus";
+"snav.unmute" = "Sprachausgabe ein";

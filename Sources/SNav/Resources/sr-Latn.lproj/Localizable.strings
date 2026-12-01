@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "Stižete";
+"snav.rerouting" = "Traži se nova ruta…";
+"snav.loading" = "Učitavanje rute…";
+"snav.failed" = "Ruta nije mogla da se učita.";
+"snav.stops_left" = "Preostala stajališta: %d";
+"snav.end" = "Kraj vožnje";
+"snav.stop_number" = "Stajalište %@";
+"snav.faster_route" = "Dostupna je brža ruta: %@ manje";
+"snav.take" = "Prihvati";
+"snav.keep" = "Zadrži ovu rutu";
+"snav.mute" = "Isključi glas";
+"snav.unmute" = "Uključi glas";

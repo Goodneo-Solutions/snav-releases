@@ -1,0 +1,386 @@
+import Foundation
+
+// The values sNav's Rust core hands over (docs/DESIGN.md §6): read from its events' JSON, never computed here.
+
+private extension KeyedDecodingContainer {
+    /// A number the core may write as null (NaN) or leave out: 0 then.
+    func num(_ k: Key) throws -> Double { (try? decodeIfPresent(Double.self, forKey: k)) ?? 0 }
+    func int(_ k: Key) throws -> Int { (try? decodeIfPresent(Int.self, forKey: k)) ?? 0 }
+}
+
+/// A place: longitude and latitude in degrees.
+public struct LngLat: Codable, Equatable, Hashable, Sendable {
+    public var lng: Double
+    public var lat: Double
+    public init(_ lng: Double, _ lat: Double) { self.lng = lng; self.lat = lat }
+    public init(lng: Double, lat: Double) { self.lng = lng; self.lat = lat }
+
+    enum CodingKeys: String, CodingKey { case lng, lat }
+
+    /// `{"lng", "lat"}` or `[lng, lat]` (the core writes shapes as pairs).
+    public init(from decoder: Decoder) throws {
+        if var a = try? decoder.unkeyedContainer() {
+            lng = try a.decode(Double.self)
+            lat = try a.decode(Double.self)
+        } else {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            lng = try c.decode(Double.self, forKey: .lng)
+            lat = try c.decode(Double.self, forKey: .lat)
+        }
+    }
+}
+
+/// A position fix from the device (or a replayed trace).
+public struct NavFix: Equatable, Sendable {
+    public var at: LngLat
+    /// Metres per second, degrees from north and metres, when known.
+    public var speed: Double?
+    public var course: Double?
+    public var accuracy: Double?
+    /// Milliseconds: since the epoch, or a replay's own clock.
+    public var time: Int64
+
+    public init(_ at: LngLat, speed: Double? = nil, course: Double? = nil, accuracy: Double? = nil, time: Int64) {
+        self.at = at; self.speed = speed; self.course = course; self.accuracy = accuracy; self.time = time
+    }
+}
+
+#if canImport(CoreLocation)
+import CoreLocation
+
+public extension NavFix {
+    /// A fix from Core Location (negative speed, course and accuracy are not known).
+    init(_ location: CLLocation) {
+        self.init(LngLat(location.coordinate.longitude, location.coordinate.latitude),
+                  speed: location.speed >= 0 ? location.speed : nil,
+                  course: location.course >= 0 ? location.course : nil,
+                  accuracy: location.horizontalAccuracy >= 0 ? location.horizontalAccuracy : nil,
+                  time: Int64(location.timestamp.timeIntervalSince1970 * 1000))
+    }
+}
+#endif
+
+/// A stop to drive to; from Superroute's run, with its orders.
+public struct NavStop: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var at: LngLat
+    public var orderIds: [Int64]
+    public var stopNumber: Int?
+    /// The run's end (its end address), not a stop with orders.
+    public var isEnd: Bool
+
+    public init(_ id: String, _ at: LngLat, orderIds: [Int64] = [], stopNumber: Int? = nil, isEnd: Bool = false) {
+        self.id = id; self.at = at; self.orderIds = orderIds; self.stopNumber = stopNumber; self.isEnd = isEnd
+    }
+
+    enum CodingKeys: String, CodingKey { case id, at, orderIds = "order_ids", stopNumber = "stop_number", isEnd = "is_end" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(String.self, forKey: .id) { id = s } else { id = String(try c.decode(Int64.self, forKey: .id)) }
+        at = try c.decode(LngLat.self, forKey: .at)
+        orderIds = (try? c.decodeIfPresent([Int64].self, forKey: .orderIds)) ?? []
+        stopNumber = try? c.decodeIfPresent(Int.self, forKey: .stopNumber)
+        isEnd = (try? c.decodeIfPresent(Bool.self, forKey: .isEnd)) ?? false
+    }
+}
+
+/// sPath's maneuver types that end a leg.
+public let destinationManeuverTypes: Set<Int> = [4, 5, 6]
+
+public struct NavManeuver: Decodable, Equatable, Sendable {
+    public var type: Int
+    public var instruction: String
+    public var verbalAlert: String?
+    public var verbalPre: String?
+    public var verbalPost: String?
+    public var verbalSuccinct: String?
+    public var beginShapeIndex: Int
+    public var endShapeIndex: Int
+    public var lengthM: Double
+    public var timeS: Double
+    public var streetNames: [String]
+    public var bearingAfter: Double?
+
+    public var isDestination: Bool { destinationManeuverTypes.contains(type) }
+
+    enum CodingKeys: String, CodingKey {
+        case type, instruction, verbalAlert = "verbal_alert", verbalPre = "verbal_pre", verbalPost = "verbal_post"
+        case verbalSuccinct = "verbal_succinct", beginShapeIndex = "begin_shape_index", endShapeIndex = "end_shape_index"
+        case lengthM = "length_m", timeS = "time_s", streetNames = "street_names", bearingAfter = "bearing_after"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.int(.type)
+        instruction = (try? c.decodeIfPresent(String.self, forKey: .instruction)) ?? ""
+        verbalAlert = try? c.decodeIfPresent(String.self, forKey: .verbalAlert)
+        verbalPre = try? c.decodeIfPresent(String.self, forKey: .verbalPre)
+        verbalPost = try? c.decodeIfPresent(String.self, forKey: .verbalPost)
+        verbalSuccinct = try? c.decodeIfPresent(String.self, forKey: .verbalSuccinct)
+        beginShapeIndex = try c.int(.beginShapeIndex)
+        endShapeIndex = try c.int(.endShapeIndex)
+        lengthM = try c.num(.lengthM)
+        timeS = try c.num(.timeS)
+        streetNames = (try? c.decodeIfPresent([String].self, forKey: .streetNames)) ?? []
+        bearingAfter = try? c.decodeIfPresent(Double.self, forKey: .bearingAfter)
+    }
+}
+
+/// One leg: from one stop to the next.
+public struct NavLeg: Decodable, Equatable, Sendable {
+    public var shape: [LngLat]
+    /// Metres from the leg's start to each shape point (the core's).
+    public var cum: [Double]
+    public var maneuvers: [NavManeuver]
+    public var lengthM: Double
+    public var timeS: Double
+
+    public var shapeM: Double { cum.last ?? 0 }
+
+    enum CodingKeys: String, CodingKey { case shape, cum, maneuvers, lengthM = "length_m", timeS = "time_s" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        shape = try c.decode([LngLat].self, forKey: .shape)
+        cum = (try? c.decodeIfPresent([Double].self, forKey: .cum)) ?? []
+        maneuvers = (try? c.decodeIfPresent([NavManeuver].self, forKey: .maneuvers)) ?? []
+        lengthM = try c.num(.lengthM)
+        timeS = try c.num(.timeS)
+    }
+}
+
+/// A whole run as the core holds it.
+public struct NavRoute: Decodable, Equatable, Sendable {
+    public var legs: [NavLeg]
+    public var lengthM: Double
+    public var timeS: Double
+    /// `trip.traffic` (sPath): whether live traffic was used, and its snapshot.
+    public var traffic: [String: JSONValue]?
+    public var language: String
+    /// The stop each leg ends at, when the router named them (Superroute's run, the Open Platform's stops).
+    public var stops: [NavStop]
+
+    public var trafficSnapshot: String? { traffic?["snapshot"]?.stringValue }
+    public var usedLiveTraffic: Bool { traffic?["used"]?.boolValue == true }
+
+    enum CodingKeys: String, CodingKey { case legs, lengthM = "length_m", timeS = "time_s", traffic, language, stops }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        legs = try c.decode([NavLeg].self, forKey: .legs)
+        lengthM = try c.num(.lengthM)
+        timeS = try c.num(.timeS)
+        traffic = try? c.decodeIfPresent([String: JSONValue].self, forKey: .traffic)
+        language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "en-US"
+        stops = (try? c.decodeIfPresent([NavStop].self, forKey: .stops)) ?? []
+    }
+}
+
+/// Where a fix lies on a leg.
+public struct Snapped: Decodable, Equatable, Sendable {
+    public var seg: Int
+    public var alongM: Double
+    public var point: LngLat
+    public var bearing: Double
+    public var offM: Double
+    public var against: Bool
+
+    enum CodingKeys: String, CodingKey { case seg, alongM = "along_m", point, bearing, offM = "off_m", against }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seg = try c.int(.seg)
+        alongM = try c.num(.alongM)
+        point = try c.decode(LngLat.self, forKey: .point)
+        bearing = try c.num(.bearing)
+        offM = try c.num(.offM)
+        against = (try? c.decodeIfPresent(Bool.self, forKey: .against)) ?? false
+    }
+}
+
+/// Where the driver is in the run (DESIGN N4).
+public struct NavProgress: Decodable, Equatable, Sendable {
+    public var leg: Int
+    public var maneuver: Int
+    public var alongLegM: Double
+    public var toNextManeuverM: Double
+    public var legLeftM: Double
+    public var legLeftS: Double
+    public var runLeftM: Double
+    public var runLeftS: Double
+    /// Seconds from now to each stop still ahead.
+    public var stopEtasS: [Double]
+    public var snapped: Snapped
+
+    enum CodingKeys: String, CodingKey {
+        case leg, maneuver, alongLegM = "along_leg_m", toNextManeuverM = "to_next_maneuver_m", legLeftM = "leg_left_m"
+        case legLeftS = "leg_left_s", runLeftM = "run_left_m", runLeftS = "run_left_s", stopEtasS = "stop_etas_s", snapped
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        leg = try c.int(.leg)
+        maneuver = try c.int(.maneuver)
+        alongLegM = try c.num(.alongLegM)
+        toNextManeuverM = try c.num(.toNextManeuverM)
+        legLeftM = try c.num(.legLeftM)
+        legLeftS = try c.num(.legLeftS)
+        runLeftM = try c.num(.runLeftM)
+        runLeftS = try c.num(.runLeftS)
+        stopEtasS = ((try? c.decodeIfPresent([Double?].self, forKey: .stopEtasS)) ?? []).map { $0 ?? 0 }
+        snapped = try c.decode(Snapped.self, forKey: .snapped)
+    }
+}
+
+public enum AnnouncementKind: String, Codable, Sendable { case alert, pre, post }
+
+/// A text to speak (DESIGN N6): sPath's, in the route's language.
+public struct Announcement: Decodable, Equatable, Sendable {
+    public var text: String
+    public var kind: AnnouncementKind
+    public var leg: Int
+    public var maneuver: Int
+}
+
+public enum NavState: String, Codable, Sendable { case idle, loading, guiding, rerouting, arrived, failed }
+
+/// Why a new route was taken.
+public enum RerouteReason: String, Codable, Sendable {
+    case offRoute = "off_route"
+    case stopsChanged = "stops_changed"
+    case traffic
+}
+
+/// What a route request is for.
+public enum RoutePurpose: String, Codable, Sendable {
+    case start
+    case reroute
+    case trafficCheck = "traffic_check"
+}
+
+/// A faster route found with live traffic (DESIGN N9), offered or taken.
+public struct FasterRoute: Equatable, Sendable {
+    public var savesS: Double
+    public var taken: Bool
+    public var timeS: Double
+    public var lengthM: Double
+    public init(savesS: Double, taken: Bool, timeS: Double = 0, lengthM: Double = 0) {
+        self.savesS = savesS; self.taken = taken; self.timeS = timeS; self.lengthM = lengthM
+    }
+}
+
+/// A route the core asks the platform layer to fetch (a `need_route` event). Answer it with the same `id`.
+public struct NeedRoute: Equatable, Sendable {
+    public var id: UInt64
+    public var purpose: RoutePurpose
+    public var reason: RerouteReason?
+    /// The body of Superroute's `POST /v1/driver/routes/{routeId}/navigation` (DESIGN §4).
+    public var superrouteBody: JSONValue
+    /// The body of the Open Platform's `POST /v1/navigation/route` (DESIGN N17).
+    public var openBody: JSONValue
+    /// The body of sPath's own `/route`, for tools and tests (never an app: sPath has no authentication).
+    public var spathBody: JSONValue
+
+    public init(id: UInt64, purpose: RoutePurpose, reason: RerouteReason? = nil, superrouteBody: JSONValue, openBody: JSONValue = .null, spathBody: JSONValue = .null) {
+        self.id = id; self.purpose = purpose; self.reason = reason
+        self.superrouteBody = superrouteBody; self.openBody = openBody; self.spathBody = spathBody
+    }
+}
+
+/// The thresholds of DESIGN N5–N7 and N9, as the core reads them (snake_case keys).
+public struct NavOptions: Encodable, Equatable, Sendable {
+    public var offRouteM: Double = 40
+    public var offRouteFixes: Int = 3
+    public var offRouteMs: Int64 = 5000
+    public var againstSpeed: Double = 3
+    public var rerouteGapMs: Int64 = 10000
+    public var preSeconds: Double = 12
+    public var preMinM: Double = 60
+    public var alertSeconds: Double = 60
+    public var alertMinM: Double = 400
+    public var postMinM: Double = 1000
+    public var arriveM: Double = 50
+    public var arriveSpeed: Double = 2
+    public var arriveMs: Int64 = 3000
+    public var trafficCheckMs: Int64 = 180_000
+    public var fasterByS: Double = 180
+    public var fasterShare: Double = 0.10
+    /// Take a faster route at once instead of offering it.
+    public var autoTrafficReroute = false
+    /// Ask the Open Platform for live traffic (`open_body.traffic`, N19); Superroute's driver route follows the
+    /// client's own switch.
+    public var liveTraffic = true
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case offRouteM = "off_route_m", offRouteFixes = "off_route_fixes", offRouteMs = "off_route_ms"
+        case againstSpeed = "against_speed", rerouteGapMs = "reroute_gap_ms", preSeconds = "pre_seconds"
+        case preMinM = "pre_min_m", alertSeconds = "alert_seconds", alertMinM = "alert_min_m", postMinM = "post_min_m"
+        case arriveM = "arrive_m", arriveSpeed = "arrive_speed", arriveMs = "arrive_ms"
+        case trafficCheckMs = "traffic_check_ms", fasterByS = "faster_by_s", fasterShare = "faster_share"
+        case autoTrafficReroute = "auto_traffic_reroute", liveTraffic = "live_traffic"
+    }
+}
+
+/// What the core said, one call's events in order (DESIGN §6).
+public enum NavEvent: Equatable, Sendable {
+    case state(NavState)
+    case route(NavRoute)
+    case progress(NavProgress)
+    case announcement(Announcement)
+    /// A stop reached; nil when the router named no stop for that leg.
+    case arrive(leg: Int, stop: NavStop?)
+    case reroute(RerouteReason)
+    case needRoute(NeedRoute)
+    case fasterRoute(FasterRoute)
+    /// A type this version does not know (a newer core); ignored.
+    case unknown(String)
+}
+
+extension NavEvent: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case type, state, route, progress, announcement, leg, stop, reason, id, purpose
+        case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
+        case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try c.decode(String.self, forKey: .type)
+        switch type {
+        case "state": self = .state(try c.decode(NavState.self, forKey: .state))
+        case "route": self = .route(try c.decode(NavRoute.self, forKey: .route))
+        case "progress": self = .progress(try c.decode(NavProgress.self, forKey: .progress))
+        case "announcement": self = .announcement(try c.decode(Announcement.self, forKey: .announcement))
+        case "arrive": self = .arrive(leg: try c.int(.leg), stop: try? c.decodeIfPresent(NavStop.self, forKey: .stop))
+        case "reroute": self = .reroute(try c.decode(RerouteReason.self, forKey: .reason))
+        case "need_route":
+            self = .needRoute(NeedRoute(
+                id: try c.decode(UInt64.self, forKey: .id),
+                purpose: try c.decode(RoutePurpose.self, forKey: .purpose),
+                reason: try? c.decodeIfPresent(RerouteReason.self, forKey: .reason),
+                superrouteBody: (try? c.decodeIfPresent(JSONValue.self, forKey: .superrouteBody)) ?? .null,
+                openBody: (try? c.decodeIfPresent(JSONValue.self, forKey: .openBody)) ?? .null,
+                spathBody: (try? c.decodeIfPresent(JSONValue.self, forKey: .spathBody)) ?? .null))
+        case "faster_route":
+            self = .fasterRoute(FasterRoute(savesS: try c.num(.savesS), taken: (try? c.decode(Bool.self, forKey: .taken)) ?? false,
+                                            timeS: try c.num(.timeS), lengthM: try c.num(.lengthM)))
+        default: self = .unknown(type)
+        }
+    }
+
+    /// The events of one core call (a JSON array).
+    public static func decodeAll(_ data: Data) throws -> [NavEvent] {
+        try JSONDecoder().decode([NavEvent].self, from: data)
+    }
+}
+
+/// A route request failed or its answer could not be read.
+public struct NavRouteError: Error, Equatable, CustomStringConvertible {
+    public var status: Int?
+    public var message: String
+    public init(_ message: String, status: Int? = nil) { self.message = message; self.status = status }
+    public var description: String { "NavRouteError(\(status.map(String.init) ?? "nil"), \(message))" }
+}

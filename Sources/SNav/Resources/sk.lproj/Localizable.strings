@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "Blížite sa k cieľu";
+"snav.rerouting" = "Hľadá sa nová trasa…";
+"snav.loading" = "Načítava sa trasa…";
+"snav.failed" = "Trasu sa nepodarilo načítať.";
+"snav.stops_left" = "Zostávajúce zastávky: %d";
+"snav.end" = "Koniec jazdy";
+"snav.stop_number" = "Zastávka %@";
+"snav.faster_route" = "K dispozícii je rýchlejšia trasa: o %@ menej";
+"snav.take" = "Použiť";
+"snav.keep" = "Ponechať túto trasu";
+"snav.mute" = "Stlmiť hlas";
+"snav.unmute" = "Zapnúť hlas";
