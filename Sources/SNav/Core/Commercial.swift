@@ -1,0 +1,246 @@
+import Foundation
+
+// The commercial round's values (DESIGN N31–N36, N41–N43), read from the core's events as it gives them (§6).
+
+/// One lane at a maneuver as sPath gives it (DESIGN N31): `directions` the arrows painted on the lane (a mask),
+/// `active` the arrow to take when this lane is the one to take, `valid` when the lane also leads there.
+public struct NavLane: Codable, Equatable, Hashable, Sendable {
+    public var directions: Int
+    public var active: Int?
+    public var valid: Int?
+
+    public init(directions: Int, active: Int? = nil, valid: Int? = nil) {
+        self.directions = directions; self.active = active; self.valid = valid
+    }
+
+    /// The arrows painted on the lane, left to right (none painted: straight on).
+    public var arrows: [NavLaneArrow] {
+        let a = NavLaneArrow.all.filter { directions & $0.rawValue != 0 }
+        return a.isEmpty ? [.through] : a
+    }
+
+    /// The lane leads where the route goes (active or valid).
+    public var isTaken: Bool { (active ?? 0) != 0 || (valid ?? 0) != 0 }
+
+    /// The best lane(s) to be in (active), not only one that also leads there.
+    public var isPreferred: Bool { (active ?? 0) != 0 }
+
+    /// The arrow to highlight: the active (else valid) direction, nil when the lane is not taken.
+    public var highlighted: NavLaneArrow? {
+        let m = (active ?? 0) != 0 ? active! : (valid ?? 0)
+        guard m != 0 else { return nil }
+        return NavLaneArrow.all.first { m & $0.rawValue != 0 } ?? .through
+    }
+}
+
+/// A lane arrow, sPath's (Valhalla's) turn-lane bits.
+public enum NavLaneArrow: Int, CaseIterable, Sendable {
+    case through = 2
+    case sharpLeft = 4
+    case left = 8
+    case slightLeft = 16
+    case slightRight = 32
+    case right = 64
+    case sharpRight = 128
+    case reverse = 256
+    case mergeToLeft = 512
+    case mergeToRight = 1024
+
+    /// Left to right as drawn.
+    static let all: [NavLaneArrow] = [.reverse, .sharpLeft, .left, .slightLeft, .mergeToLeft, .through, .mergeToRight, .slightRight, .right, .sharpRight]
+
+    /// Degrees from straight ahead, negative to the left (the arrow drawn; CarPlay's lane angles).
+    public var angle: Double {
+        switch self {
+        case .through: return 0
+        case .slightLeft: return -45
+        case .left: return -90
+        case .sharpLeft: return -135
+        case .reverse: return -180
+        case .slightRight: return 45
+        case .right: return 90
+        case .sharpRight: return 135
+        case .mergeToLeft: return -20
+        case .mergeToRight: return 20
+        }
+    }
+}
+
+/// A maneuver's sign as sPath gives it (DESIGN N31): exit numbers, branches, toward and names.
+public struct NavSign: Codable, Equatable, Hashable, Sendable {
+    public var exitNumbers: [String]
+    public var branches: [String]
+    public var toward: [String]
+    public var names: [String]
+
+    public init(exitNumbers: [String] = [], branches: [String] = [], toward: [String] = [], names: [String] = []) {
+        self.exitNumbers = exitNumbers; self.branches = branches; self.toward = toward; self.names = names
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case exitNumbers = "exit_number_elements", branches = "exit_branch_elements", toward = "exit_toward_elements"
+        case names = "exit_name_elements"
+    }
+
+    private struct Element: Codable { var text: String? }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func texts(_ k: CodingKeys) -> [String] {
+            ((try? c.decodeIfPresent([Element].self, forKey: k)) ?? nil ?? []).compactMap { $0.text }.filter { !$0.isEmpty }
+        }
+        exitNumbers = texts(.exitNumbers)
+        branches = texts(.branches)
+        toward = texts(.toward)
+        names = texts(.names)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        func put(_ v: [String], _ k: CodingKeys) throws { if !v.isEmpty { try c.encode(v.map { Element(text: $0) }, forKey: k) } }
+        try put(exitNumbers, .exitNumbers)
+        try put(branches, .branches)
+        try put(toward, .toward)
+        try put(names, .names)
+    }
+
+    /// The exit number the banner shows ("12A"), nil when the sign has none.
+    public var exitNumber: String? { exitNumbers.first }
+
+    /// The toward names the banner shows ("Laval / Montréal"), branches when there is no toward; nil when empty.
+    public var towardText: String? {
+        let t = toward.isEmpty ? branches : toward
+        return t.isEmpty ? nil : t.prefix(2).joined(separator: " / ")
+    }
+}
+
+/// A stretch of a leg's shape `[begin, end)` with a value (speed limits: km/h, nil unknown; tunnels: none).
+public struct NavStretch: Codable, Equatable, Hashable, Sendable {
+    public var begin: Int
+    public var end: Int
+    public var kph: Double?
+
+    public init(_ begin: Int, _ end: Int, kph: Double? = nil) { self.begin = begin; self.end = end; self.kph = kph }
+
+    public init(from decoder: Decoder) throws {
+        var a = try decoder.unkeyedContainer()
+        begin = try a.decode(Int.self)
+        end = try a.decode(Int.self)
+        kph = a.isAtEnd ? nil : ((try? a.decodeIfPresent(Double.self)) ?? nil)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var a = encoder.unkeyedContainer()
+        try a.encode(begin)
+        try a.encode(end)
+        if let kph { try a.encode(kph) }
+    }
+}
+
+/// The way back to the route while off it with no connection (DESIGN N34).
+public struct ReturnToRoute: Codable, Equatable, Hashable, Sendable {
+    /// Degrees from north, from the vehicle to the nearest point of the route ahead.
+    public var bearingDeg: Double
+    /// Straight-line metres.
+    public var distanceM: Double
+
+    public init(bearingDeg: Double, distanceM: Double) { self.bearingDeg = bearingDeg; self.distanceM = distanceM }
+
+    enum CodingKeys: String, CodingKey { case bearingDeg = "bearing_deg", distanceM = "distance_m" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bearingDeg = (try? c.decodeIfPresent(Double.self, forKey: .bearingDeg)) ?? nil ?? 0
+        distanceM = (try? c.decodeIfPresent(Double.self, forKey: .distanceM)) ?? nil ?? 0
+    }
+}
+
+/// An alternative of the first leg (DESIGN N35): drawn grey with its time against the route held, driven with
+/// `NavController.chooseAlternative(index)` while it can be chosen.
+public struct AlternativeRoute: Decodable, Equatable, Hashable, Sendable {
+    public var index: Int
+    public var timeS: Double
+    public var lengthM: Double
+    public var toll: Bool
+    public var highway: Bool
+    public var ferry: Bool
+    /// Against the first leg of the route held (positive: slower / longer).
+    public var deltaTimeS: Double
+    public var deltaLengthM: Double
+    public var shape: [LngLat]
+
+    public init(index: Int, timeS: Double, lengthM: Double, toll: Bool = false, highway: Bool = false, ferry: Bool = false,
+                deltaTimeS: Double, deltaLengthM: Double, shape: [LngLat]) {
+        self.index = index; self.timeS = timeS; self.lengthM = lengthM; self.toll = toll; self.highway = highway
+        self.ferry = ferry; self.deltaTimeS = deltaTimeS; self.deltaLengthM = deltaLengthM; self.shape = shape
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case index, timeS = "time_s", lengthM = "length_m", toll, highway, ferry, deltaTimeS = "delta_time_s"
+        case deltaLengthM = "delta_length_m", shape
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func num(_ k: CodingKeys) -> Double { (try? c.decodeIfPresent(Double.self, forKey: k)) ?? nil ?? 0 }
+        func flag(_ k: CodingKeys) -> Bool { (try? c.decodeIfPresent(Bool.self, forKey: k)) ?? nil ?? false }
+        index = (try? c.decode(Int.self, forKey: .index)) ?? 0
+        timeS = num(.timeS)
+        lengthM = num(.lengthM)
+        toll = flag(.toll)
+        highway = flag(.highway)
+        ferry = flag(.ferry)
+        deltaTimeS = num(.deltaTimeS)
+        deltaLengthM = num(.deltaLengthM)
+        shape = (try? c.decodeIfPresent([LngLat].self, forKey: .shape)) ?? nil ?? []
+    }
+
+    /// The time difference in whole minutes, rounded (the "+N min" label).
+    public var deltaMinutes: Int { Int((deltaTimeS / 60).rounded()) }
+}
+
+/// A free-drive match the core asks for (DESIGN N41, a `need_match` event): post `body` to
+/// `POST /v1/navigation/free-drive` and answer with the same `id`.
+public struct NeedMatch: Equatable, Sendable {
+    public var id: UInt64
+    public var body: JSONValue
+    public init(id: UInt64, body: JSONValue) { self.id = id; self.body = body }
+}
+
+/// One anonymous speed sample (DESIGN N43): a snapped place, its time (ms, the fixes' clock), speed (m/s) and course.
+public struct ProbeSample: Codable, Equatable, Hashable, Sendable {
+    public var time: Int64
+    public var lat: Double
+    public var lng: Double
+    public var speed: Double?
+    public var course: Double?
+
+    public init(time: Int64, lat: Double, lng: Double, speed: Double? = nil, course: Double? = nil) {
+        self.time = time; self.lat = lat; self.lng = lng; self.speed = speed; self.course = course
+    }
+}
+
+/// Over the speed limit (DESIGN N32), as the last `speeding` event said.
+public struct Speeding: Equatable, Hashable, Sendable {
+    public var limitKph: Double
+    public var speedKph: Double
+    public init(limitKph: Double, speedKph: Double) { self.limitKph = limitKph; self.speedKph = speedKph }
+}
+
+/// Roads to avoid (DESIGN N36), at start (`NavController.start(avoid:)`) and while guiding (`setAvoid`).
+public enum NavAvoid: String, Codable, CaseIterable, Sendable {
+    case tolls, highways, ferries, unpaved
+}
+
+/// One motion sample (DESIGN N42): the turn rate about gravity's axis (°/s, positive counter-clockwise seen from
+/// above) and the acceleration in the device's horizontal plane (m/s², gravity removed); `timeMs` on the fixes'
+/// clock.
+public struct MotionSample: Equatable, Sendable {
+    public var timeMs: Int64
+    public var yawRateDps: Double
+    public var accelX: Double
+    public var accelY: Double
+    public init(timeMs: Int64, yawRateDps: Double, accelX: Double, accelY: Double) {
+        self.timeMs = timeMs; self.yawRateDps = yawRateDps; self.accelX = accelX; self.accelY = accelY
+    }
+}

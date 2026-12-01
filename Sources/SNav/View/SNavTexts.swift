@@ -37,7 +37,26 @@ public struct SNavTexts {
     public var sayApproaching: (String, String) -> String
     /// Spoken: "You have arrived at %@".
     public var sayArrived: (String) -> String
+    /// Commercial round (DESIGN N31–N36, N41). "Offline" on the banner while requests fail (N34).
+    public var offline: String
+    /// "Return to the route": shown with the arrow and spoken once while off the route with no connection (N34).
+    public var returnToRoute: String
+    /// The speed limit badge's spoken label (N32), and the miles sign's own words ("SPEED LIMIT").
+    public var speedLimit: String
+    public var speedLimitSign: String
+    /// Free drive's banner when the road has no name (N41).
+    public var freeDrive: String
+    /// The roads to avoid (N36): "Tolls", "Highways", "Ferries", "Unpaved roads".
+    public var avoidTolls: String
+    public var avoidHighways: String
+    public var avoidFerries: String
+    public var avoidUnpaved: String
+    /// An alternative's time against the route held (N35): "+%d min" and "−%d min".
+    public var minutesMore: (Int) -> String
+    public var minutesLess: (Int) -> String
     public var locale: Locale
+    /// The car screen's labels (DESIGN N44): its settings, the stop card, the list of stops.
+    public var car: SNavCarTexts
 
     /// The labels in `language` (a locale tag such as `de-DE`, `zh-Hans-CN`, `pt-PT`); English when sNav has none
     /// for it.
@@ -70,12 +89,41 @@ public struct SNavTexts {
         hide = t("snav.hide")
         sayApproaching = { String(format: sayAppr, $0, $1) }
         sayArrived = { String(format: sayArr, $0) }
+        offline = t("snav.offline")
+        returnToRoute = t("snav.return_to_route")
+        speedLimit = t("snav.speed_limit")
+        speedLimitSign = t("snav.speed_limit_sign")
+        freeDrive = t("snav.free_drive")
+        avoidTolls = t("snav.avoid_tolls")
+        avoidHighways = t("snav.avoid_highways")
+        avoidFerries = t("snav.avoid_ferries")
+        avoidUnpaved = t("snav.avoid_unpaved")
+        let more = t("snav.minutes_more"), less = t("snav.minutes_less")
+        minutesMore = { String(format: more, $0) }
+        minutesLess = { String(format: less, $0) }
         locale = Locale(identifier: language)
+        car = SNavCarTexts(t)
     }
 
     /// A stop as the labels name it: "Stop 4" (its number, else its id), or the run's end.
     public func stopName(_ stop: NavStop) -> String {
         stop.isEnd ? end : stopNumber(stop.stopNumber.map(String.init) ?? stop.id)
+    }
+
+    /// The label of a road kind to avoid (N36).
+    public func avoidLabel(_ a: NavAvoid) -> String {
+        switch a {
+        case .tolls: return avoidTolls
+        case .highways: return avoidHighways
+        case .ferries: return avoidFerries
+        case .unpaved: return avoidUnpaved
+        }
+    }
+
+    /// An alternative's label (N35): "+N min" slower, "−N min" faster, "+0 min" the same.
+    public func alternativeDelta(_ a: AlternativeRoute) -> String {
+        let m = a.deltaMinutes
+        return m < 0 ? minutesLess(-m) : minutesMore(m)
     }
 
     /// The localizations sNav has, as BCP 47 tags (`pt-PT`, `sr-Latn`, `zh-Hant`).

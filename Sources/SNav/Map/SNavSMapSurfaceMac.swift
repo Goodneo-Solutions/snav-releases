@@ -67,6 +67,20 @@ public final class SNavSMapMacSurface: SNavMapSurface {
         try? await js("m.setTrackingCamera({zoom: zoom}, {duration: ms});", ["zoom": zoom, "ms": seconds * 1000])
     }
 
+    /// Grey lines with their "+N min" written along them; a tap chooses (sMap's `onTap`).
+    public func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws {
+        map.removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
+        var o = SMapLineOptions(color: SMapColor(smapHex: SNavMapPlan.alternativeColor), width: 7, opacity: 0.9, zIndex: zIndex)
+        o.label = "label"
+        o.labelSpacing = 220
+        o.labelColor = SMapColor(smapHex: SNavMapPlan.alternativeLabelColor)
+        try map.addLines(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
+        map.onTap(id) { props, _ in
+            if let i = (props["index"] as? NSNumber)?.intValue ?? (props["index"] as? Int) { onTap(i) }
+        }
+    }
+
     /// sMap's custom markers on the map's page (`SMapMacMarkerOptions`, HTML from `SNavMapPlan.stopPinHTML`), drawn
     /// again whole when the stops' states change; the points come in drawing order (the current one last, on top).
     public func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {

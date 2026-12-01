@@ -30,6 +30,21 @@ public struct SNavMapPlan: Equatable {
         })
     }
 
+    /// The alternatives' grey (DESIGN N35) and their label's colour.
+    public static let alternativeColor = "#9ca3af"
+    public static let alternativeLabelColor = "#374151"
+
+    /// The first leg's alternatives as GeoJSON lines (N35) with `index` (for `chooseAlternative`) and `label` ("+4 min").
+    public static func alternatives(_ alternatives: [AlternativeRoute], texts: SNavTexts) -> JSONValue {
+        collection(alternatives.filter { $0.shape.count > 1 }.map { a in
+            .object([
+                "type": .string("Feature"),
+                "properties": .object(["index": .number(Double(a.index)), "label": .string(texts.alternativeDelta(a))]),
+                "geometry": .object(["type": .string("LineString"), "coordinates": .array(a.shape.map { .array([.number($0.lng), .number($0.lat)]) })]),
+            ])
+        })
+    }
+
     static func line(_ shape: [LngLat]) -> JSONValue {
         .object([
             "type": .string("Feature"),

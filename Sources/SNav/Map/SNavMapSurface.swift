@@ -23,11 +23,22 @@ public protocol SNavMapSurface: AnyObject {
     /// Every stop of the run as numbered pins (DESIGN N28), from `SNavMapPlan.stopMarkers`; called again with new
     /// data as the stops' states change. A surface that has no pins of its own draws them as points.
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws
+    /// The first leg's alternatives (DESIGN N35), from `SNavMapPlan.alternatives`: grey lines labelled with their time
+    /// against the route (property `label`); a tap on one calls `onTap` with its property `index`. An empty collection
+    /// takes them away.
+    func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws
 }
 
 public extension SNavMapSurface {
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
         await removeLayer(id)
         try await addPoints(id, geoJSON, radius: 9, zIndex: zIndex)
+    }
+
+    /// Grey lines without labels or taps (an app's own surface); the view's chips still choose.
+    func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws {
+        await removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
+        try await addLines(id, geoJSON, color: SNavMapPlan.alternativeColor, width: 6, opacity: 0.9, zIndex: zIndex)
     }
 }

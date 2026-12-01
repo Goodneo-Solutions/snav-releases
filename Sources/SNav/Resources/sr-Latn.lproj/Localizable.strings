@@ -23,3 +23,35 @@
 "snav.hide" = "Sakrij";
 "snav.say_approaching" = "%1$@ za %2$@";
 "snav.say_arrived" = "Stigli ste: %@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "Van mreže";
+"snav.return_to_route" = "Vratite se na rutu";
+"snav.speed_limit" = "Ograničenje brzine";
+"snav.speed_limit_sign" = "OGRANIČENJE BRZINE";
+"snav.free_drive" = "Slobodna vožnja";
+"snav.avoid_tolls" = "Putarine";
+"snav.avoid_highways" = "Autoputevi";
+"snav.avoid_ferries" = "Trajekti";
+"snav.avoid_unpaved" = "Neasfaltirani putevi";
+"snav.minutes_more" = "+%d min";
+"snav.minutes_less" = "−%d min";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "Ekran vozila";
+"snav.car.level_1" = "Samo navigacija";
+"snav.car.level_2" = "Navigacija i trenutno stajalište";
+"snav.car.level_3" = "Navigacija, trenutno stajalište i spisak stajališta";
+"snav.car.card" = "Kartica stajališta";
+"snav.car.number" = "Broj stajališta";
+"snav.car.address" = "Adresa";
+"snav.car.items" = "Artikli";
+"snav.car.time_window" = "Vremenski okvir";
+"snav.car.notes" = "Napomene";
+"snav.car.recipient" = "Primalac";
+"snav.car.phone" = "Telefon";
+"snav.car.privacy" = "Putnici mogu da vide ekran vozila.";
+"snav.car.stops" = "Stajališta";
+"snav.car.call" = "Pozovi";
+"snav.car.completed" = "Završeno";
+"snav.car.skipped" = "Preskočeno";
+"snav.car.at_stop" = "Na stajalištu";
+"snav.car.close" = "Zatvori";

@@ -23,3 +23,35 @@
 "snav.hide" = "收起";
 "snav.say_approaching" = "%2$@後到達%1$@";
 "snav.say_arrived" = "已到達%@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "離線";
+"snav.return_to_route" = "返回路線";
+"snav.speed_limit" = "速限";
+"snav.speed_limit_sign" = "速限";
+"snav.free_drive" = "自由行駛";
+"snav.avoid_tolls" = "收費道路";
+"snav.avoid_highways" = "高速公路";
+"snav.avoid_ferries" = "渡輪";
+"snav.avoid_unpaved" = "未鋪面道路";
+"snav.minutes_more" = "+%d 分鐘";
+"snav.minutes_less" = "−%d 分鐘";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "車機螢幕";
+"snav.car.level_1" = "僅導航";
+"snav.car.level_2" = "導航和目前站點";
+"snav.car.level_3" = "導航、目前站點和站點清單";
+"snav.car.card" = "站點卡片";
+"snav.car.number" = "站點編號";
+"snav.car.address" = "地址";
+"snav.car.items" = "物品";
+"snav.car.time_window" = "時段";
+"snav.car.notes" = "備註";
+"snav.car.recipient" = "收件人";
+"snav.car.phone" = "電話";
+"snav.car.privacy" = "乘客可以看到車機螢幕。";
+"snav.car.stops" = "站點";
+"snav.car.call" = "撥打";
+"snav.car.completed" = "已完成";
+"snav.car.skipped" = "已略過";
+"snav.car.at_stop" = "已到站";
+"snav.car.close" = "關閉";

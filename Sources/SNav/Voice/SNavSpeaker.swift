@@ -14,6 +14,9 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     }
     /// Speech rate (AVSpeechUtterance's), the system's default when nil.
     public var rate: Float?
+    /// Speak "Return to the route" (sNav's own line, in the route's language, after the text being spoken) when the
+    /// vehicle is off the route with no connection (DESIGN N34).
+    public var speakReturnToRoute = true
     public private(set) var voice: AVSpeechSynthesisVoice?
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -32,6 +35,10 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     public func attach() {
         nav.onAnnouncement.sink { [weak self] a in self?.say(a.text) }.store(in: &bag)
         nav.onRoute.sink { [weak self] r in self?.prepare(r.language) }.store(in: &bag)
+        nav.onReturnToRoute.sink { [weak self] _ in
+            guard let self, self.speakReturnToRoute else { return }
+            self.say(SNavTexts(language: self.nav.route?.language ?? "en-US").returnToRoute, interrupt: false)
+        }.store(in: &bag)
         prepare(nav.route?.language ?? navLanguageForDevice())
     }
 

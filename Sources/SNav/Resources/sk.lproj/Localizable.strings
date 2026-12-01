@@ -23,3 +23,35 @@
 "snav.hide" = "Skryť";
 "snav.say_approaching" = "%1$@ o %2$@";
 "snav.say_arrived" = "Prišli ste: %@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "Offline";
+"snav.return_to_route" = "Vráťte sa na trasu";
+"snav.speed_limit" = "Rýchlostný limit";
+"snav.speed_limit_sign" = "RÝCHLOSTNÝ LIMIT";
+"snav.free_drive" = "Voľná jazda";
+"snav.avoid_tolls" = "Spoplatnené úseky";
+"snav.avoid_highways" = "Diaľnice";
+"snav.avoid_ferries" = "Trajekty";
+"snav.avoid_unpaved" = "Nespevnené cesty";
+"snav.minutes_more" = "+%d min";
+"snav.minutes_less" = "−%d min";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "Obrazovka auta";
+"snav.car.level_1" = "Iba navigácia";
+"snav.car.level_2" = "Navigácia a aktuálna zastávka";
+"snav.car.level_3" = "Navigácia, aktuálna zastávka a zoznam zastávok";
+"snav.car.card" = "Karta zastávky";
+"snav.car.number" = "Číslo zastávky";
+"snav.car.address" = "Adresa";
+"snav.car.items" = "Položky";
+"snav.car.time_window" = "Časové okno";
+"snav.car.notes" = "Poznámky";
+"snav.car.recipient" = "Príjemca";
+"snav.car.phone" = "Telefón";
+"snav.car.privacy" = "Spolujazdci vidia obrazovku auta.";
+"snav.car.stops" = "Zastávky";
+"snav.car.call" = "Zavolať";
+"snav.car.completed" = "Dokončená";
+"snav.car.skipped" = "Preskočená";
+"snav.car.at_stop" = "Na zastávke";
+"snav.car.close" = "Zavrieť";

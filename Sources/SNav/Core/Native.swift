@@ -37,6 +37,22 @@ final class SNavNative {
 
     func stopStates() -> Data { SNavNative.take(snav_stop_states(h)) }
 
+    func tick(_ timeMs: Int64) -> Data { SNavNative.take(snav_tick(h, timeMs)) }
+
+    func motion(_ timeMs: Int64, yawRateDps: Double, accelX: Double, accelY: Double) -> Data {
+        SNavNative.take(snav_motion(h, timeMs, yawRateDps, accelX, accelY))
+    }
+
+    func chooseAlternative(_ index: UInt32) -> Data { SNavNative.take(snav_choose_alternative(h, index)) }
+
+    func setAvoid(_ avoid: Data) -> Data { SNavNative.withText(avoid) { SNavNative.take(snav_set_avoid(h, $0)) } }
+
+    func startFreeDrive(_ params: Data) -> Data { SNavNative.withText(params) { SNavNative.take(snav_start_free_drive(h, $0)) } }
+
+    func matchAnswer(_ id: UInt64, _ body: Data) -> Data { SNavNative.withText(body) { SNavNative.take(snav_match_answer(h, id, $0)) } }
+
+    func matchFailed(_ id: UInt64) -> Data { SNavNative.take(snav_match_failed(h, id)) }
+
     func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
 
     func stop() -> Data { SNavNative.take(snav_stop(h)) }

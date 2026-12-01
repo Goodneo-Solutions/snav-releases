@@ -32,6 +32,34 @@ public final class NavController: ObservableObject {
     @Published public private(set) var awaiting: [NavStop] = []
     /// The last approach (N24) while its stop is still `approaching`; nil once it is reached, finished or passed by.
     @Published public private(set) var approaching: StopApproach?
+    /// Over the speed limit now (DESIGN N32), nil once back under it.
+    @Published public private(set) var speeding: Speeding?
+    /// False after a request failed until the next answer (N34): the view shows "Offline".
+    @Published public private(set) var online = true
+    /// The first leg's alternatives while they can be chosen (N35); empty otherwise.
+    @Published public private(set) var alternatives: [AlternativeRoute] = []
+    /// The roads avoided (N36), as given to `start` or `setAvoid`.
+    @Published public private(set) var avoid: [NavAvoid] = []
+
+    /// The core's clock (N33, N34): while guiding or in free drive the controller calls `tick` once a second on the
+    /// fixes' clock (the last fix's time plus the time since it came). Off: the app calls `tick` itself.
+    public var autoTick = true {
+        didSet { updateClock() }
+    }
+    /// Reads the device's motion sensors while guiding or in free drive (N42, iOS: CoreMotion `deviceMotion`) when
+    /// `NavOptions.motion` is on. macOS has none.
+    public var readsMotion = true {
+        didSet { updateClock() }
+    }
+    /// False once a probe answer said `probes: false` (N43): no more batches are sent in this session.
+    public private(set) var probesAccepted = true
+    private var lastFixTime: Int64?
+    /// The last fix's speed, metres a second, or nil when it had none (DESIGN N44: the car screen's list of stops and
+    /// its Call button only while parked or slow).
+    public private(set) var lastSpeed: Double?
+    private var lastFixWall: TimeInterval = 0
+    private var clock: Timer?
+    private var motionReader: SNavMotionReader?
 
     private let subject = PassthroughSubject<NavEvent, Never>()
     private var streams: [UUID: AsyncStream<NavEvent>.Continuation] = [:]
@@ -71,6 +99,21 @@ public final class NavController: ObservableObject {
     public var onLeftUnfinished: AnyPublisher<StopLeftUnfinished, Never> {
         pick { if case .leftUnfinished(let s, let d) = $0 { return StopLeftUnfinished(stop: s, distanceM: d) }; return nil }
     }
+    /// Over the speed limit (N32): once until `onSpeedingEnded`.
+    public var onSpeeding: AnyPublisher<Speeding, Never> {
+        pick { if case .speeding(let l, let v) = $0 { return Speeding(limitKph: l, speedKph: v) }; return nil }
+    }
+    public var onSpeedingEnded: AnyPublisher<Void, Never> { pick { if case .speedingEnded = $0 { return () }; return nil } }
+    /// A request failed (`false`) or the first answer after (`true`) (N34).
+    public var onConnection: AnyPublisher<Bool, Never> { pick { if case .connection(let o) = $0 { return o }; return nil } }
+    /// Off the route with no connection (N34), once per time off the route.
+    public var onReturnToRoute: AnyPublisher<ReturnToRoute, Never> { pick { if case .returnToRoute(let r) = $0 { return r }; return nil } }
+    /// The first leg's alternatives (N35); empty once they can no longer be chosen.
+    public var onAlternatives: AnyPublisher<[AlternativeRoute], Never> { pick { if case .alternatives(let a) = $0 { return a }; return nil } }
+    /// Free-drive matches the core asked for (N41; the router answers them).
+    public var onNeedMatch: AnyPublisher<NeedMatch, Never> { pick { if case .needMatch(let n) = $0 { return n }; return nil } }
+    /// Speed probe batches (N43; the router sends them).
+    public var onProbe: AnyPublisher<[ProbeSample], Never> { pick { if case .probe(let p) = $0 { return p }; return nil } }
     /// The route requests the core asked for (the router answers them; for logs and tests).
     public var onNeedRoute: AnyPublisher<NeedRoute, Never> { pick { if case .needRoute(let n) = $0 { return n }; return nil } }
 
@@ -98,12 +141,19 @@ public final class NavController: ObservableObject {
 
     /// Loads the whole run from `from` (DESIGN N2); without `stops`, the run as Superroute's route set it. Returns
     /// once the first route is taken; throws `NavRouteError` when it could not be loaded.
+    ///
+    /// `alternatives` (0–2, DESIGN N35): the first leg's alternatives to offer (`onAlternatives`, `chooseAlternative`);
+    /// `avoid` (N36): roads to avoid, changed later with `setAvoid`.
     public func start(from: LngLat, stops: [NavStop] = [], heading: Double? = nil, costing: String = "auto",
-                      language: String = "en-US", units: String = "kilometers", extra: [String: JSONValue] = [:]) async throws {
+                      language: String = "en-US", units: String = "kilometers", extra: [String: JSONValue] = [:],
+                      alternatives: Int = 0, avoid: [NavAvoid] = []) async throws {
         guard !disposed else { throw NavRouteError("sNav: the controller was disposed") }
-        let params = StartParams(from: from, heading: heading, stops: stops, costing: costing, language: language, units: units, extra: extra)
+        let params = StartParams(from: from, heading: heading, stops: stops, costing: costing, language: language, units: units, extra: extra,
+                                 alternatives: max(0, min(2, alternatives)), avoid: avoid.map(\.rawValue))
         let body = try JSONEncoder().encode(params)
         self.units = units
+        self.avoid = avoid
+        probesAccepted = true
         runStops = []
         remember(stops)
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -117,7 +167,55 @@ public final class NavController: ObservableObject {
     @discardableResult
     public func update(_ fix: NavFix) -> NavProgress? {
         guard !disposed else { return nil }
+        lastFixTime = fix.time
+        lastSpeed = fix.speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        lastFixWall = ProcessInfo.processInfo.systemUptime
         return handle(core.update(lng: fix.at.lng, lat: fix.at.lat, speed: fix.speed, course: fix.course, accuracy: fix.accuracy, time: fix.time))
+    }
+
+    /// Free drive (DESIGN N41): no destination; the road ahead is matched from the fixes (the router's `fetchMatch`) and
+    /// followed with its name and speed limit. `start` ends it.
+    public func startFreeDrive(costing: String = "auto", language: String = "en-US", units: String = "kilometers",
+                               extra: [String: JSONValue] = [:]) {
+        guard !disposed, let body = try? JSONEncoder().encode(FreeDriveParams(costing: costing, language: language, units: units, extra: extra)) else { return }
+        self.units = units
+        probesAccepted = true
+        finishStart(NavRouteError("sNav: free drive replaced the start"))
+        route = nil
+        alternatives = []
+        handle(core.startFreeDrive(body))
+    }
+
+    /// The clock (N33, N34), on the fixes' clock (ms). Called once a second by the controller itself while `autoTick`
+    /// is on.
+    public func tick(_ timeMs: Int64) {
+        guard !disposed else { return }
+        handle(core.tick(timeMs))
+    }
+
+    /// One motion sample (N42). Called by the controller itself on iOS while `readsMotion` is on.
+    public func motion(_ sample: MotionSample) {
+        guard !disposed else { return }
+        _ = core.motion(sample.timeMs, yawRateDps: sample.yawRateDps, accelX: sample.accelX, accelY: sample.accelY)
+    }
+
+    /// Drives alternative `index` (an `AlternativeRoute.index`) instead of the first leg (N35), while it can be chosen.
+    public func chooseAlternative(_ index: Int) {
+        guard !disposed, index >= 0 else { return }
+        handle(core.chooseAlternative(UInt32(index)))
+    }
+
+    /// The roads to avoid from now on (N36): while guiding, a new route.
+    public func setAvoid(_ avoid: [NavAvoid]) {
+        guard !disposed, let body = try? JSONEncoder().encode(avoid.map(\.rawValue)) else { return }
+        self.avoid = avoid
+        handle(core.setAvoid(body))
+    }
+
+    /// The fixes' clock now: the last fix's time plus the time since it came; nil before the first fix.
+    public var clockNow: Int64? {
+        guard let t = lastFixTime else { return nil }
+        return t + Int64((ProcessInfo.processInfo.systemUptime - lastFixWall) * 1000)
     }
 
     /// Takes the faster route last offered (N9).
@@ -195,6 +293,7 @@ public final class NavController: ObservableObject {
         guard !disposed else { return }
         handle(core.stop())
         disposed = true
+        updateClock()
         for t in inflight.values { t.cancel() }
         inflight.removeAll()
         starting?.resume(throwing: NavRouteError("sNav: the controller was disposed"))
@@ -226,6 +325,9 @@ public final class NavController: ObservableObject {
             switch e {
             case .state(let s):
                 state = s
+                if s != .guiding && s != .rerouting { if !alternatives.isEmpty { alternatives = [] } }
+                if s == .idle || s == .arrived || s == .failed { speeding = nil; online = true }
+                updateClock()
                 if s == .failed { finishStart(NavRouteError(lastRouteError?.message ?? "the route could not be loaded", status: lastRouteError?.status)) }
                 if s == .idle { finishStart(NavRouteError("sNav: stopped")) ; offeredFaster = nil }
                 stopsMoved = true
@@ -248,7 +350,19 @@ public final class NavController: ObservableObject {
                 fetch(n)
             case .arrive, .leftUnfinished, .reroute:
                 stopsMoved = true
-            case .announcement, .unknown:
+            case .speeding(let l, let v):
+                speeding = Speeding(limitKph: l, speedKph: v)
+            case .speedingEnded:
+                speeding = nil
+            case .connection(let o):
+                online = o
+            case .alternatives(let a):
+                alternatives = a
+            case .needMatch(let n):
+                fetchMatch(n)
+            case .probe(let samples):
+                send(samples)
+            case .announcement, .returnToRoute, .unknown:
                 break
             }
             // The stops' states before the event goes out, so a subscriber reads them as the event left them.
@@ -316,4 +430,69 @@ private struct StartParams: Encodable {
     var language: String
     var units: String
     var extra: [String: JSONValue]
+    var alternatives: Int
+    var avoid: [String]
+}
+
+private struct FreeDriveParams: Encodable {
+    var costing: String
+    var language: String
+    var units: String
+    var extra: [String: JSONValue]
+}
+
+extension NavController {
+    /// Runs the clock and the motion sensors while there is guidance or free drive (N33, N42).
+    func updateClock() {
+        let running = !disposed && [.guiding, .rerouting, .freeDrive].contains(state)
+        if running && autoTick {
+            if clock == nil {
+                let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, let now = self.clockNow else { return }
+                        self.tick(now)
+                    }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                clock = t
+            }
+        } else {
+            clock?.invalidate()
+            clock = nil
+        }
+        if running && readsMotion && options.motion {
+            if motionReader == nil {
+                motionReader = SNavMotionReader.start(rateHz: options.motionRateHz) { [weak self] yaw, ax, ay in
+                    guard let self, let now = self.clockNow else { return }
+                    self.motion(MotionSample(timeMs: now, yawRateDps: yaw, accelX: ax, accelY: ay))
+                }
+            }
+        } else {
+            motionReader?.stop()
+            motionReader = nil
+        }
+    }
+
+    func fetchMatch(_ need: NeedMatch) {
+        let router = self.router
+        let key = UInt64.max - need.id
+        inflight[key] = Task { [weak self] in
+            var body: Data?
+            do { body = try await router.fetchMatch(need) } catch {}
+            guard let self else { return }
+            self.inflight[key] = nil
+            guard !self.disposed, !Task.isCancelled else { return }
+            if let body { self.handle(self.core.matchAnswer(need.id, body)) } else { self.handle(self.core.matchFailed(need.id)) }
+        }
+    }
+
+    /// Sends a probe batch, fire and forget (N43); an answer `probes: false` stops the batches of this session.
+    func send(_ samples: [ProbeSample]) {
+        guard probesAccepted, !samples.isEmpty else { return }
+        let router = self.router
+        Task { [weak self] in
+            let accepted = try? await router.sendProbes(samples)
+            if accepted == .some(false) { self?.probesAccepted = false }
+        }
+    }
 }

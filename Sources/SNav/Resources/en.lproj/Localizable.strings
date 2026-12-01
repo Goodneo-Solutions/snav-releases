@@ -23,3 +23,35 @@
 "snav.hide" = "Hide";
 "snav.say_approaching" = "Approaching %1$@ in %2$@";
 "snav.say_arrived" = "You have arrived at %@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "Offline";
+"snav.return_to_route" = "Return to the route";
+"snav.speed_limit" = "Speed limit";
+"snav.speed_limit_sign" = "SPEED LIMIT";
+"snav.free_drive" = "Free drive";
+"snav.avoid_tolls" = "Tolls";
+"snav.avoid_highways" = "Highways";
+"snav.avoid_ferries" = "Ferries";
+"snav.avoid_unpaved" = "Unpaved roads";
+"snav.minutes_more" = "+%d min";
+"snav.minutes_less" = "−%d min";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "Car screen";
+"snav.car.level_1" = "Navigation only";
+"snav.car.level_2" = "Navigation and the current stop";
+"snav.car.level_3" = "Navigation, the current stop and the list of stops";
+"snav.car.card" = "Stop card";
+"snav.car.number" = "Stop number";
+"snav.car.address" = "Address";
+"snav.car.items" = "Items";
+"snav.car.time_window" = "Time window";
+"snav.car.notes" = "Notes";
+"snav.car.recipient" = "Recipient";
+"snav.car.phone" = "Phone";
+"snav.car.privacy" = "Passengers can see the car screen.";
+"snav.car.stops" = "Stops";
+"snav.car.call" = "Call";
+"snav.car.completed" = "Completed";
+"snav.car.skipped" = "Skipped";
+"snav.car.at_stop" = "At the stop";
+"snav.car.close" = "Close";

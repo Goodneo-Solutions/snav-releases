@@ -23,3 +23,35 @@
 "snav.hide" = "Ocultar";
 "snav.say_approaching" = "A chegar a %1$@ dentro de %2$@";
 "snav.say_arrived" = "Chegou a %@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "Sem ligação";
+"snav.return_to_route" = "Regresse ao percurso";
+"snav.speed_limit" = "Limite de velocidade";
+"snav.speed_limit_sign" = "LIMITE DE VELOCIDADE";
+"snav.free_drive" = "Condução livre";
+"snav.avoid_tolls" = "Portagens";
+"snav.avoid_highways" = "Autoestradas";
+"snav.avoid_ferries" = "Ferries";
+"snav.avoid_unpaved" = "Estradas não pavimentadas";
+"snav.minutes_more" = "+%d min";
+"snav.minutes_less" = "−%d min";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "Ecrã do automóvel";
+"snav.car.level_1" = "Apenas navegação";
+"snav.car.level_2" = "Navegação e paragem atual";
+"snav.car.level_3" = "Navegação, paragem atual e lista de paragens";
+"snav.car.card" = "Cartão da paragem";
+"snav.car.number" = "Número da paragem";
+"snav.car.address" = "Morada";
+"snav.car.items" = "Artigos";
+"snav.car.time_window" = "Janela horária";
+"snav.car.notes" = "Notas";
+"snav.car.recipient" = "Destinatário";
+"snav.car.phone" = "Telefone";
+"snav.car.privacy" = "Os passageiros podem ver o ecrã do automóvel.";
+"snav.car.stops" = "Paragens";
+"snav.car.call" = "Ligar";
+"snav.car.completed" = "Concluída";
+"snav.car.skipped" = "Saltada";
+"snav.car.at_stop" = "Na paragem";
+"snav.car.close" = "Fechar";

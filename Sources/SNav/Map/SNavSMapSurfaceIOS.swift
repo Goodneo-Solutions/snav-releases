@@ -69,6 +69,20 @@ public final class SNavSMapSurface: SNavMapSurface {
         markerLayers.remove(id)
         map.removeLayer(id)
     }
+
+    /// Grey lines with their "+N min" written along them; a tap chooses (sMap's `onTap`).
+    public func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws {
+        map.removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
+        var o = SMapLineOptions(color: SMapColor(smapHex: SNavMapPlan.alternativeColor), width: 7, opacity: 0.9, zIndex: zIndex)
+        o.label = "label"
+        o.labelSpacing = 220
+        o.labelColor = SMapColor(smapHex: SNavMapPlan.alternativeLabelColor)
+        try map.addLines(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
+        map.onTap(id) { props, _ in
+            if let i = (props["index"] as? NSNumber)?.intValue { onTap(i) }
+        }
+    }
 }
 
 /// One stop pin on iOS (DESIGN N28), the same look as `SNavMapPlan.stopPinHTML` (`SNavMapPlan.PinGeometry`): the

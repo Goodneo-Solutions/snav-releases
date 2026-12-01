@@ -4,6 +4,17 @@ import Foundation
 /// HTTP 200 answer; throws `NavRouteError` otherwise.
 public protocol NavRouter: AnyObject {
     func fetch(_ need: NeedRoute) async throws -> Data
+    /// Free drive (DESIGN N41): posts a `need_match` body to the free-drive endpoint; the body of an HTTP 200
+    /// answer. A router without free drive throws (the core then keeps the road it holds and retries).
+    func fetchMatch(_ need: NeedMatch) async throws -> Data
+    /// Anonymous speed probes (DESIGN N43): posts the samples to the probes endpoint, fire and forget. Returns
+    /// the answer's `probes` (false: the server takes none, stop sending), nil when it did not say or nothing was sent.
+    func sendProbes(_ samples: [ProbeSample]) async throws -> Bool?
+}
+
+public extension NavRouter {
+    func fetchMatch(_ need: NeedMatch) async throws -> Data { throw NavRouteError("sNav: this router has no free drive") }
+    func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? { nil }
 }
 
 /// Posts JSON and reads the answer as the routers do: the body of a 200, else the first of Superroute's `message`s.
@@ -33,6 +44,28 @@ enum NavHTTP {
         return "HTTP \(status)"
     }
 
+    /// The body of a probe batch (DESIGN N43): `{"samples": [{time, lat, lng, speed?, course?}], "session"?}`.
+    static func probeBody(_ samples: [ProbeSample], session: String? = nil) -> JSONValue {
+        var o: [String: JSONValue] = ["samples": .array(samples.map { s in
+            var x: [String: JSONValue] = ["time": .number(Double(s.time)), "lat": .number(s.lat), "lng": .number(s.lng)]
+            if let v = s.speed { x["speed"] = .number(v) }
+            if let v = s.course { x["course"] = .number(v) }
+            return .object(x)
+        })]
+        if let session { o["session"] = .string(session) }
+        return .object(o)
+    }
+
+    /// An answer's `probes` (the server's switch, N43), nil when it does not say.
+    static func probesSwitch(_ data: Data) -> Bool? {
+        (try? JSONDecoder().decode(JSONValue.self, from: data))?["probes"]?.boolValue
+    }
+
+    /// An answer's `session` (the Open Platform's navigation session, N18).
+    static func sessionOf(_ data: Data) -> String? {
+        (try? JSONDecoder().decode(JSONValue.self, from: data))?["session"]?.stringValue
+    }
+
     /// `base` with `path` appended (the base may carry a path such as `/api`).
     static func url(_ base: URL, _ path: String) -> URL {
         var s = base.absoluteString
@@ -60,6 +93,23 @@ public final class SuperrouteDriverRouter: NavRouter {
     public func fetch(_ need: NeedRoute) async throws -> Data {
         try await NavHTTP.post(url, body: need.superrouteBody, headers: ["Authorization": "Bearer \(try await token())"], session: session, timeout: timeout)
     }
+
+    /// Free drive (DESIGN N41): `POST {apiBase}/v1/driver/navigation/free-drive` unless the app sets another.
+    public lazy var freeDriveURL: URL = NavHTTP.url(apiBase, "v1/driver/navigation/free-drive")
+    /// Speed probes (DESIGN N43): `POST {apiBase}/v1/driver/navigation/probes` (body `{samples}`, answer
+    /// `{accepted, probes}`) unless the app sets another.
+    public lazy var probesURL: URL = NavHTTP.url(apiBase, "v1/driver/navigation/probes")
+
+    public func fetchMatch(_ need: NeedMatch) async throws -> Data {
+        try await NavHTTP.post(freeDriveURL, body: need.body, headers: ["Authorization": "Bearer \(try await token())"], session: session, timeout: timeout)
+    }
+
+    public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? {
+        guard !samples.isEmpty else { return nil }
+        let data = try await NavHTTP.post(probesURL, body: NavHTTP.probeBody(samples), headers: ["Authorization": "Bearer \(try await token())"],
+                                          session: session, timeout: timeout)
+        return NavHTTP.probesSwitch(data)
+    }
 }
 
 /// The Open Platform's `POST {base}/v1/navigation/route` (DESIGN N16, N17), billed per navigation session (N18). The
@@ -79,11 +129,11 @@ public final class OpenPlatformRouter: NavRouter {
 
     public let base: URL
     private let credential: Credential
-    private let session: URLSession
+    private let urlSession: URLSession
     private let timeout: TimeInterval
 
     public init(credential: Credential, base: URL = OpenPlatformRouter.defaultBase, session: URLSession = .shared, timeout: TimeInterval = 40) {
-        self.credential = credential; self.base = base; self.session = session; self.timeout = timeout
+        self.credential = credential; self.base = base; self.urlSession = session; self.timeout = timeout
     }
 
     /// With an sMap map key.
@@ -106,8 +156,38 @@ public final class OpenPlatformRouter: NavRouter {
     }
 
     public func fetch(_ need: NeedRoute) async throws -> Data {
-        try await NavHTTP.post(url, body: need.openBody, headers: try await headers(), session: session, timeout: timeout)
+        let data = try await NavHTTP.post(url, body: need.openBody, headers: try await headers(), session: urlSession, timeout: timeout)
+        remember(data)
+        return data
     }
+
+    /// Free drive (DESIGN N41): `POST {base}/v1/navigation/free-drive` unless the app sets another.
+    public lazy var freeDriveURL: URL = NavHTTP.url(base, "v1/navigation/free-drive")
+    /// Speed probes (DESIGN N43): `POST {base}/v1/navigation/probes` (with the session) unless the app sets another.
+    public lazy var probesURL: URL = NavHTTP.url(base, "v1/navigation/probes")
+
+    private let lock = NSLock()
+    private var lastSession: String?
+    /// The navigation session the last answer gave (sent with the probes).
+    public var navigationSession: String? { lock.withLock { lastSession } }
+
+    private func remember(_ data: Data) {
+        if let s = NavHTTP.sessionOf(data) { lock.withLock { lastSession = s } }
+    }
+
+    public func fetchMatch(_ need: NeedMatch) async throws -> Data {
+        let data = try await NavHTTP.post(freeDriveURL, body: need.body, headers: try await headers(), session: urlSession, timeout: timeout)
+        remember(data)
+        return data
+    }
+
+    public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? {
+        guard !samples.isEmpty else { return nil }
+        let data = try await NavHTTP.post(probesURL, body: NavHTTP.probeBody(samples, session: navigationSession), headers: try await headers(),
+                                          session: urlSession, timeout: timeout)
+        return NavHTTP.probesSwitch(data)
+    }
+
 }
 
 /// sPath's own `/route`; for tools and tests, never from an app (sPath has no authentication).
@@ -135,6 +215,27 @@ public final class RecordedRouter: NavRouter, @unchecked Sendable {
     private var kept: [NeedRoute] = []
     public var requests: [NeedRoute] { lock.lock(); defer { lock.unlock() }; return kept }
     public init(_ answers: [Data]) { self.answers = answers }
+
+    /// Free-drive answers (DESIGN N41), in turn as `answers`; none: the match fails.
+    public var matchAnswers: [Data] = []
+    private var matches: [NeedMatch] = []
+    private var probes: [[ProbeSample]] = []
+    /// The free-drive requests and the probe batches sent (tests, demos).
+    public var matchRequests: [NeedMatch] { lock.lock(); defer { lock.unlock() }; return matches }
+    public var probeBatches: [[ProbeSample]] { lock.lock(); defer { lock.unlock() }; return probes }
+    /// What `sendProbes` answers (`probes`).
+    public var probesAnswer: Bool?
+
+    public func fetchMatch(_ need: NeedMatch) async throws -> Data {
+        let n: Int = lock.withLock { matches.append(need); return matches.count }
+        guard let last = matchAnswers.last else { throw NavRouteError("no recorded match") }
+        return n <= matchAnswers.count ? matchAnswers[n - 1] : last
+    }
+
+    public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? {
+        lock.withLock { probes.append(samples) }
+        return probesAnswer
+    }
 
     public func fetch(_ need: NeedRoute) async throws -> Data {
         let n: Int = lock.withLock { kept.append(need); return kept.count }

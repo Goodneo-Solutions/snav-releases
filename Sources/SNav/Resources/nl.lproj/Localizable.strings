@@ -23,3 +23,35 @@
 "snav.hide" = "Verbergen";
 "snav.say_approaching" = "Over %2$@ bij %1$@";
 "snav.say_arrived" = "U bent bij %@";
+/* Commercial round (DESIGN N31–N36, N41): offline, return to the route (spoken), speed limit (badge, the miles sign), free drive, roads to avoid, alternatives' time against the route. */
+"snav.offline" = "Offline";
+"snav.return_to_route" = "Keer terug naar de route";
+"snav.speed_limit" = "Maximumsnelheid";
+"snav.speed_limit_sign" = "MAXIMUMSNELHEID";
+"snav.free_drive" = "Vrij rijden";
+"snav.avoid_tolls" = "Tolwegen";
+"snav.avoid_highways" = "Snelwegen";
+"snav.avoid_ferries" = "Veerboten";
+"snav.avoid_unpaved" = "Onverharde wegen";
+"snav.minutes_more" = "+%d min";
+"snav.minutes_less" = "−%d min";
+/* Order information on the car screen (DESIGN N44): the car screen's settings, the stop card and the list of stops. */
+"snav.car.screen" = "Autoscherm";
+"snav.car.level_1" = "Alleen navigatie";
+"snav.car.level_2" = "Navigatie en huidige stop";
+"snav.car.level_3" = "Navigatie, huidige stop en lijst met stops";
+"snav.car.card" = "Stopkaart";
+"snav.car.number" = "Stopnummer";
+"snav.car.address" = "Adres";
+"snav.car.items" = "Artikelen";
+"snav.car.time_window" = "Tijdvak";
+"snav.car.notes" = "Notities";
+"snav.car.recipient" = "Ontvanger";
+"snav.car.phone" = "Telefoon";
+"snav.car.privacy" = "Passagiers kunnen het autoscherm zien.";
+"snav.car.stops" = "Stops";
+"snav.car.call" = "Bellen";
+"snav.car.completed" = "Voltooid";
+"snav.car.skipped" = "Overgeslagen";
+"snav.car.at_stop" = "Bij de stop";
+"snav.car.close" = "Sluiten";

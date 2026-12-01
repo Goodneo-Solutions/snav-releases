@@ -27,7 +27,12 @@ public final class SNavMapBinding {
     public static let stopsLayer = "snav-stops"
     /// Continuous mode: every stop of the run as a numbered pin (N28), instead of the points of `stopsLayer`.
     public static let stopPinsLayer = "snav-stop-pins"
-    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer]
+    /// The first leg's alternatives (N35), grey under the route.
+    public static let alternativesLayer = "snav-alternatives"
+    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer, alternativesLayer]
+
+    /// The labels of the alternatives ("+4 min"), in the device's language by default.
+    public var texts = SNavTexts()
 
     private var bag = Set<AnyCancellable>()
     private var drawnRoute: NavRoute?
@@ -43,7 +48,9 @@ public final class SNavMapBinding {
 
     private var attached = false
 
-    private enum Work { case redraw, progress(NavProgress), pins, inset }
+    private var drawnAlternatives: [AlternativeRoute] = []
+
+    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear }
 
     public init(surface: SNavMapSurface, nav: NavController) {
         self.surface = surface
@@ -57,10 +64,13 @@ public final class SNavMapBinding {
         nav.onRoute.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onArrive.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
+        nav.onAlternatives.sink { [weak self] _ in self?.enqueue(.alternatives) }.store(in: &bag)
+        nav.onState.sink { [weak self] s in if s == .freeDrive { self?.enqueue(.clear) } }.store(in: &bag)
         if nav.options.continuous {
             nav.$stopStatuses.combineLatest(nav.$runStops).sink { [weak self] _ in self?.enqueue(.pins) }.store(in: &bag)
         }
         if nav.route != nil { enqueue(.redraw) }
+        if !nav.alternatives.isEmpty { enqueue(.alternatives) }
     }
 
     /// Stops drawing and takes the layers away.
@@ -72,6 +82,7 @@ public final class SNavMapBinding {
         drawnRoute = nil
         drawnLeg = -1
         drawnPins = nil
+        drawnAlternatives = []
         await surface.stopFollowing()
     }
 
@@ -93,6 +104,7 @@ public final class SNavMapBinding {
         if case .progress = w { queue.removeAll { if case .progress = $0 { return true }; return false } }
         if case .pins = w { queue.removeAll { if case .pins = $0 { return true }; return false } }
         if case .inset = w { queue.removeAll { if case .inset = $0 { return true }; return false } }
+        if case .alternatives = w { queue.removeAll { if case .alternatives = $0 { return true }; return false } }
         queue.append(w)
         guard !working else { return }
         working = true
@@ -104,6 +116,8 @@ public final class SNavMapBinding {
                     case .redraw: try await self.redraw()
                     case .progress(let p): try await self.onProgress(p)
                     case .pins: try await self.drawPins()
+                    case .alternatives: try await self.drawAlternatives()
+                    case .clear: await self.clear()
                     case .inset:
                         try await self.surface.startFollowing(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
                                                               bottomInset: self.bottomInset)
@@ -126,7 +140,7 @@ public final class SNavMapBinding {
         arrowFor = nil
         let plan = SNavMapPlan(route: r, leg: leg, stopsLeft: nav.stopsLeft)
         if fresh {
-            for id in Self.layers { await surface.removeLayer(id) }
+            for id in Self.layers where id != Self.alternativesLayer { await surface.removeLayer(id) }
             try await surface.addLines(Self.laterLayer, plan.later, color: "#93c5fd", width: 5, opacity: 0.9, zIndex: 1)
             try await surface.addLines(Self.legCasing, plan.current, color: "#1e3a8a", width: 11, opacity: 0.95, zIndex: 2)
             try await surface.addLines(Self.legLayer, plan.current, color: "#2563eb", width: 7, opacity: 1, zIndex: 3)
@@ -143,6 +157,28 @@ public final class SNavMapBinding {
             if nav.options.continuous { try await drawPins() } else { try await surface.setData(Self.stopsLayer, plan.stops) }
         }
         try await surface.setLineProgressFollowingLocation(Self.legLayer)
+    }
+
+    /// The alternatives while they can be chosen (N35); a tap drives one.
+    private func drawAlternatives() async throws {
+        let alts = nav.alternatives
+        if alts == drawnAlternatives { return }
+        drawnAlternatives = alts
+        let nav = self.nav
+        try await surface.setAlternatives(Self.alternativesLayer, SNavMapPlan.alternatives(alts, texts: texts), zIndex: 0) { i in
+            Task { @MainActor in nav.chooseAlternative(i) }
+        }
+    }
+
+    /// Free drive or the end: no route on the map, the vehicle still followed.
+    private func clear() async {
+        guard drawnRoute != nil || !drawnAlternatives.isEmpty || drawnPins != nil else { return }
+        for id in Self.layers { await surface.removeLayer(id) }
+        drawnRoute = nil
+        drawnLeg = -1
+        drawnPins = nil
+        drawnAlternatives = []
+        arrowFor = nil
     }
 
     /// Every stop of the run as a numbered pin (N28), drawn again only when a pin changed.

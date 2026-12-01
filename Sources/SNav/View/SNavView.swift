@@ -32,6 +32,13 @@ final class SNavViewModel: ObservableObject {
     private(set) var spokenLines: [String] = []
     /// The room at the bottom the map keeps the vehicle above (points).
     private var inset: Double?
+    /// The maneuver whose alert was spoken last: the lane strip shows from it (DESIGN N31).
+    @Published var alerted: SNavManeuverRef?
+    /// The offline corridor (N34) once a route is held and the map is ready (iOS).
+    var corridor: SNavOfflineCorridor?
+    #if os(iOS)
+    weak var mapView: SMapView?
+    #endif
 
     /// Whether `stop`'s line is the first of its place: no other stop awaiting with it has had its line spoken
     /// (several stops at one place arrive, and are left, together: one spoken line, DESIGN N27 notes).
@@ -44,6 +51,10 @@ final class SNavViewModel: ObservableObject {
         guard bag.isEmpty else { return }
         positions?.receive(on: DispatchQueue.main).sink { [weak nav] f in nav?.update(f) }.store(in: &bag)
         nav.onArrive.sink { onArrive?($0) }.store(in: &bag)
+        nav.onAnnouncement.sink { [weak self] a in
+            if a.kind == .alert { self?.alerted = SNavManeuverRef(leg: a.leg, maneuver: a.maneuver) }
+        }.store(in: &bag)
+        nav.onSpeeding.sink { [weak self] _ in if self?.chime == true { SNavChime.play() } }.store(in: &bag)
         if voice, speaker == nil {
             let s = SNavSpeaker(nav: nav)
             s.muted = muted
@@ -96,6 +107,9 @@ final class SNavViewModel: ObservableObject {
         nav.onArrive.sink { [weak self] s in if self?.leftPlace.contains(where: { $0.id == s.id }) == true { self?.closePrompt() } }.store(in: &bag)
     }
 
+    /// The speeding chime (DESIGN N32), off by default.
+    var chime = false
+
     func closePrompt() {
         leftPrompt = nil
         leftPlace = []
@@ -131,6 +145,8 @@ final class SNavViewModel: ObservableObject {
 
     func disappear() {
         bag.removeAll()
+        corridor?.detach()
+        corridor = nil
         speaker?.detach()
         speaker = nil
         if let b = binding { Task { await b.detach() } }
@@ -161,6 +177,9 @@ public struct SNavView: View {
     private var approachContent: ((StopApproach) -> AnyView)?
     private var arrivalContent: ((NavStop) -> AnyView)?
     private var appBottomInset: CGFloat?
+    private var chime = false
+    private var corridor = false
+    private var corridorChanged: ((SNavCorridorState) -> Void)?
     @StateObject private var model = SNavViewModel()
     @State private var approachFolded = false
     @State private var detent: SNavPanelDetent = .half
@@ -241,6 +260,37 @@ public struct SNavView: View {
     }
     #endif
 
+    /// A short chime when the driver goes over the speed limit (DESIGN N32); off by default.
+    public func speedingChime(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.chime = on
+        return v
+    }
+
+    /// Keeps the map along the run on the device (DESIGN N34; iOS, macOS has no offline regions). Off by default. On,
+    /// an `SNavOfflineCorridor` over the map is made at the first route: every box of the run's corridor estimated,
+    /// then downloaded in the background as one sMap region per box, kept or rebuilt on reroutes, moved on along long
+    /// runs, and shown while the connection is lost (the box the vehicle is in). Needs a map token or a key that may
+    /// download offline regions; each download is billed as its tiles.
+    public func offlineCorridor(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.corridor = on
+        return v
+    }
+
+    /// Every change of the offline corridor's state (estimating, downloading with its fraction, ready, refused, failed).
+    public func onOfflineCorridor(_ handler: @escaping (SNavCorridorState) -> Void) -> SNavView {
+        var v = self
+        v.corridorChanged = handler
+        return v
+    }
+
+    /// The commercial round's state now (lanes, exit, limit badge, offline, the way back, alternatives, free drive).
+    var guidance: SNavGuidanceState {
+        SNavGuidanceState(state: nav.state, progress: nav.progress, online: nav.online, speeding: nav.speeding,
+                          alternatives: nav.alternatives, miles: miles, alerted: model.alerted)
+    }
+
     /// The app's room at the bottom (`mapBottomInset`).
     var appBottomInsetValue: CGFloat? { appBottomInset }
 
@@ -267,6 +317,7 @@ public struct SNavView: View {
     /// The banner's text: the state while there is no guidance, else the next maneuver (sPath's text).
     var banner: String {
         switch nav.state {
+        case .freeDrive: return ""
         case .loading: return texts.loading
         case .rerouting: return texts.rerouting
         case .failed: return texts.failed
@@ -280,12 +331,20 @@ public struct SNavView: View {
         GeometryReader { geo in
             let side = SNavPanelMath.side(continuousOptions.arrivalPlacement, size: geo.size)
             let inset = mapInset(size: geo.size, side: side)
+            let g = guidance
             ZStack(alignment: .bottom) {
                 map.ignoresSafeArea()
                     .onAppear { model.setInset(inset) }
                     .onChange(of: inset) { model.setInset($0) }
                 VStack(spacing: 8) {
-                    if !banner.isEmpty { bannerView }
+                    if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
+                    if let lanes = g.lanes { HStack { SNavLaneStrip(lanes: lanes); Spacer() } }
+                    if let deg = g.returnArrowDeg, let d = g.returnDistanceM {
+                        SNavReturnCard(arrowDeg: deg, distance: texts.distance(d, miles: miles), texts: texts)
+                    }
+                    if !g.alternatives.isEmpty {
+                        SNavAlternativeChips(alternatives: g.alternatives, texts: texts) { [nav] in nav.chooseAlternative($0) }
+                    }
                     if continuousOn, continuousOptions.showApproach, nav.awaiting.isEmpty, let a = nav.approaching {
                         SNavApproachCard(approach: a, distance: texts.distance(approachLeft(a), miles: miles), texts: texts,
                                          content: approachContent?(a), folded: $approachFolded)
@@ -296,7 +355,8 @@ public struct SNavView: View {
                     }
                     if let f = nav.offeredFaster { fasterView(f) }
                     Spacer()
-                    if !showsArrival || side {
+                    if let limit = g.speedLimit { HStack { SNavSpeedBadge(limit: limit, texts: texts); Spacer() } }
+                    if (!showsArrival || side) && !g.freeDrive {
                         if let bottom { bottom(nav.progress) } else { card }
                     }
                 }
@@ -317,7 +377,12 @@ public struct SNavView: View {
                 }
             }
         }
-        .onAppear { model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions) }
+        .onAppear {
+            model.chime = chime
+            model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions)
+            keepCorridor()
+        }
+        .onReceive(nav.$route) { _ in keepCorridor() }
         .onDisappear { model.disappear() }
         .onChange(of: model.leftTick) { _ in
             // The driver drove away from the place: the panel folds so the map and the prompt show (every platform).
@@ -351,30 +416,89 @@ public struct SNavView: View {
         return a.distanceM
     }
 
+    /// The offline corridor once a route is held and the map is ready (iOS); it follows the run on its own after.
+    private func keepCorridor() {
+        #if os(iOS)
+        guard corridor, nav.route != nil, model.corridor == nil, let m = model.mapView else { return }
+        let c = SNavOfflineCorridor(nav: nav, regions: SNavSMapOffline(map: m, language: { [weak nav, weak m] in nav?.route?.language ?? m?.language }))
+        c.onChange = corridorChanged
+        model.corridor = c
+        c.attach()
+        #endif
+    }
+
     @ViewBuilder private var map: some View {
         #if os(iOS)
-        SMapSwiftUIView(options: mapOptions) { m in model.bind(SNavSMapSurface(map: m), nav: nav, bottomInset: Self.cardInset) }
+        SMapSwiftUIView(options: mapOptions) { m in
+            model.mapView = m
+            model.bind(SNavSMapSurface(map: m), nav: nav, bottomInset: Self.cardInset)
+            keepCorridor()
+        }
         #elseif os(macOS)
         SMapMacSwiftUIView(options: mapOptions) { m in model.bind(SNavSMapMacSurface(map: m), nav: nav, bottomInset: Self.cardInset) }
         #endif
     }
 
-    private var bannerView: some View {
+    private func bannerView(_ g: SNavGuidanceState) -> some View {
         HStack(alignment: .center, spacing: 12) {
             if let p = nav.progress, next != nil, nav.state == .guiding {
                 Text(texts.distance(p.toNextManeuverM, miles: miles))
                     .font(.system(size: 22, weight: .bold))
             }
-            Text(banner)
-                .font(.system(size: 18, weight: .semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                if g.exitNumber != nil || g.toward != nil {
+                    HStack(spacing: 6) {
+                        if let exit = g.exitNumber {
+                            Text(exit)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
+                        }
+                        if let toward = g.toward {
+                            Text(toward).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        }
+                    }
+                }
+                Text(banner)
+                    .font(.system(size: 18, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if g.offline { offlineTag }
         }
         .foregroundColor(.white)
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)))
         .shadow(radius: 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private var offlineTag: some View {
+        Text(texts.offline)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color(red: 0xFD / 255, green: 0x7E / 255, blue: 0x14 / 255)))
+    }
+
+    /// Free drive (DESIGN N41): the road's name, no maneuver.
+    private func freeDriveBanner(_ g: SNavGuidanceState) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "car.fill").font(.system(size: 18))
+            Text(g.roadName ?? texts.freeDrive)
+                .font(.system(size: 18, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if g.offline { offlineTag }
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)))
+        .shadow(radius: 4)
     }
 
     private func fasterView(_ f: FasterRoute) -> some View {
