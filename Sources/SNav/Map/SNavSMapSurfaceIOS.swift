@@ -39,8 +39,6 @@ public final class SNavSMapSurface: SNavMapSurface {
         try map.setData(id, data: .geoJSON(try geoJSON.jsonData()))
     }
 
-    public func removeLayer(_ id: String) async { map.removeLayer(id) }
-
     public func setLineProgressFollowingLocation(_ id: String) async throws { try map.setLineProgress(id, at: .location) }
 
     public func pushLocation(lat: Double, lng: Double, course: Double?, timeMs: Int64) async throws {
@@ -50,6 +48,134 @@ public final class SNavSMapSurface: SNavMapSurface {
     public func setLineArrow(_ id: String, from: Double?, to: Double?) async throws { try map.setLineArrow(id, from: from, to: to) }
 
     public func setTrackingZoom(_ zoom: Double, seconds: Double) async { map.setTrackingCamera(zoom: zoom, duration: seconds) }
+
+    private var markerLayers = Set<String>()
+
+    /// sMap's custom markers (G1), one view per stop kept by its id and made again when its properties change.
+    public func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
+        let data = SMapData.geoJSON(try geoJSON.jsonData())
+        if markerLayers.contains(id) {
+            try map.setData(id, data: data)
+            return
+        }
+        var o = SMapCustomMarkerOptions(anchor: .bottom, idProperty: "id") { SNavStopPinView(properties: $0) }
+        o.zIndex = .computed { ($0["z"] as? NSNumber)?.intValue }
+        o.overlap = nil
+        try map.addCustomMarkers(id, data: data, options: o)
+        markerLayers.insert(id)
+    }
+
+    public func removeLayer(_ id: String) async {
+        markerLayers.remove(id)
+        map.removeLayer(id)
+    }
+}
+
+/// One stop pin on iOS (DESIGN N28), the same look as `SNavMapPlan.stopPinHTML` (`SNavMapPlan.PinGeometry`): the
+/// teardrop pin with its number, a red badge with the order count when several, done greyed, skipped greyed with a
+/// cross badge and its number kept, the current one larger and orange, the run's end dark with a flag; anchored at the
+/// tip (the view's bottom centre).
+final class SNavStopPinView: UIView {
+    init(properties p: [String: Any]) {
+        let label = p["label"] as? String ?? ""
+        let orders = (p["orders"] as? NSNumber)?.intValue ?? 0
+        let state = StopState(rawValue: p["state"] as? String ?? "") ?? .pending
+        let current = (p["current"] as? NSNumber)?.boolValue ?? false
+        let end = (p["end"] as? NSNumber)?.boolValue ?? false
+        let g = SNavMapPlan.PinGeometry(current: current)
+        super.init(frame: CGRect(x: 0, y: 0, width: g.width, height: g.height))
+        isUserInteractionEnabled = false
+        clipsToBounds = false
+        alpha = state.isFinished ? SNavMapPlan.finishedOpacity : 1
+
+        let (l, r) = g.tangents
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: g.width / 2, y: g.height))
+        path.addLine(to: CGPoint(x: l.x, y: l.y))
+        let phi = atan2(l.y - g.centre.y, l.x - g.centre.x)
+        let phiR = atan2(r.y - g.centre.y, r.x - g.centre.x)
+        path.addArc(withCenter: CGPoint(x: g.centre.x, y: g.centre.y), radius: g.radius, startAngle: phi, endAngle: phiR + 2 * .pi, clockwise: true)
+        path.close()
+        let pin = CAShapeLayer()
+        pin.path = path.cgPath
+        pin.fillColor = UIColor(snavHex: SNavMapPlan.pinColor(state: state, current: current, end: end)).cgColor
+        pin.strokeColor = UIColor.white.cgColor
+        pin.lineWidth = g.border
+        pin.lineJoin = .round
+        pin.shadowColor = UIColor.black.cgColor
+        pin.shadowOpacity = 0.35
+        pin.shadowRadius = 2
+        pin.shadowOffset = CGSize(width: 0, height: 2)
+        layer.addSublayer(pin)
+
+        let head = CGRect(x: g.centre.x - g.radius, y: g.centre.y - g.radius, width: g.head, height: g.head)
+        if end {
+            let flag = UIImageView(image: UIImage(systemName: "flag.fill"))
+            flag.tintColor = .white
+            flag.contentMode = .scaleAspectFit
+            flag.frame = head.insetBy(dx: g.head * 0.27, dy: g.head * 0.27)
+            addSubview(flag)
+        } else {
+            let text = UILabel(frame: head.insetBy(dx: 3, dy: 0))
+            text.text = label
+            text.textAlignment = .center
+            text.textColor = .white
+            text.font = .systemFont(ofSize: g.fontSize, weight: .bold)
+            text.adjustsFontSizeToFitWidth = true
+            text.minimumScaleFactor = 0.6
+            text.layer.shadowColor = UIColor.black.cgColor
+            text.layer.shadowOpacity = 0.5
+            text.layer.shadowRadius = 1
+            text.layer.shadowOffset = CGSize(width: 0, height: 1)
+            addSubview(text)
+        }
+        if state == .skipped {
+            let c = g.crossBadge, h = g.badge / 2
+            let badge = UIView(frame: CGRect(x: c.x - h, y: c.y - h, width: g.badge, height: g.badge))
+            badge.backgroundColor = UIColor(snavHex: SNavMapPlan.crossBadgeColor)
+            badge.layer.cornerRadius = h
+            badge.layer.borderColor = UIColor.white.cgColor
+            badge.layer.borderWidth = 2
+            let cross = UIBezierPath()
+            cross.move(to: CGPoint(x: h - 4, y: h - 4)); cross.addLine(to: CGPoint(x: h + 4, y: h + 4))
+            cross.move(to: CGPoint(x: h + 4, y: h - 4)); cross.addLine(to: CGPoint(x: h - 4, y: h + 4))
+            let strokes = CAShapeLayer()
+            strokes.path = cross.cgPath
+            strokes.strokeColor = UIColor.white.cgColor
+            strokes.lineWidth = 2
+            strokes.lineCap = .round
+            badge.layer.addSublayer(strokes)
+            addSubview(badge)
+        }
+        if orders > 1 {
+            let c = g.countBadge
+            let badge = UILabel()
+            badge.text = String(orders)
+            badge.font = .systemFont(ofSize: 10, weight: .bold)
+            badge.textColor = .white
+            badge.textAlignment = .center
+            badge.backgroundColor = UIColor(snavHex: SNavMapPlan.badgeColor)
+            badge.layer.borderColor = UIColor.white.cgColor
+            badge.layer.borderWidth = 2
+            badge.layer.cornerRadius = g.badge / 2
+            badge.clipsToBounds = true
+            let w = max(g.badge, Double(String(orders).count) * 7 + 8)
+            badge.frame = CGRect(x: c.x - w / 2, y: c.y - g.badge / 2, width: w, height: g.badge)
+            addSubview(badge)
+        }
+        accessibilityLabel = label
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+extension UIColor {
+    /// `#rrggbb`.
+    convenience init(snavHex hex: String) {
+        let v = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        self.init(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
 }
 
 public extension SNavMapBinding {

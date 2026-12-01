@@ -22,6 +22,16 @@ public final class NavController: ObservableObject {
     @Published public private(set) var lastRouteError: NavRouteError?
     /// The units of the run (`kilometers` or `miles`, as `start` was given).
     @Published public private(set) var units = "kilometers"
+    /// Every stop of the run known so far (given to `start`, named by a route, added by `setStopsLeft`), in the order
+    /// first seen; done and skipped ones stay (DESIGN N28 draws them all).
+    @Published public private(set) var runStops: [NavStop] = []
+    /// Every stop's state, as the core keeps it (DESIGN N25): `pending`, `approaching`, `awaiting`, `done`, `skipped`.
+    @Published public private(set) var stopStatuses: [StopStatus] = []
+    /// The stops awaiting the app (continuous mode, N25): reached, not yet completed or skipped. Several when stops
+    /// share one place.
+    @Published public private(set) var awaiting: [NavStop] = []
+    /// The last approach (N24) while its stop is still `approaching`; nil once it is reached, finished or passed by.
+    @Published public private(set) var approaching: StopApproach?
 
     private let subject = PassthroughSubject<NavEvent, Never>()
     private var streams: [UUID: AsyncStream<NavEvent>.Continuation] = [:]
@@ -52,6 +62,15 @@ public final class NavController: ObservableObject {
     /// Every new route (the first and each reroute).
     public var onRoute: AnyPublisher<NavRoute, Never> { pick { if case .route(let r) = $0 { return r }; return nil } }
     public var onFasterRoute: AnyPublisher<FasterRoute, Never> { pick { if case .fasterRoute(let f) = $0 { return f }; return nil } }
+    /// A stop coming near (N24): in both modes, once per stop and route version.
+    public var onApproach: AnyPublisher<StopApproach, Never> {
+        pick { if case .approach(let l, let s, let d) = $0 { return StopApproach(leg: l, stop: s, distanceM: d) }; return nil }
+    }
+    /// Continuous mode (N26): driven away from a stop still awaiting the app; it stays the target unless the app
+    /// completes, skips it.
+    public var onLeftUnfinished: AnyPublisher<StopLeftUnfinished, Never> {
+        pick { if case .leftUnfinished(let s, let d) = $0 { return StopLeftUnfinished(stop: s, distanceM: d) }; return nil }
+    }
     /// The route requests the core asked for (the router answers them; for logs and tests).
     public var onNeedRoute: AnyPublisher<NeedRoute, Never> { pick { if case .needRoute(let n) = $0 { return n }; return nil } }
 
@@ -85,6 +104,8 @@ public final class NavController: ObservableObject {
         let params = StartParams(from: from, heading: heading, stops: stops, costing: costing, language: language, units: units, extra: extra)
         let body = try JSONEncoder().encode(params)
         self.units = units
+        runStops = []
+        remember(stops)
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             starting?.resume(throwing: NavRouteError("sNav: a new start replaced this one"))
             starting = c
@@ -112,10 +133,51 @@ public final class NavController: ObservableObject {
     /// Changes the stops left (N8): a new route from where the driver is.
     public func setStopsLeft(_ stops: [NavStop]) {
         guard !disposed, let body = try? JSONEncoder().encode(stops) else { return }
-        handle(core.setStops(body))
+        remember(stops)
+        handleStops(core.setStops(body))
     }
 
-    public func skipStop(_ id: String) { setStopsLeft(stopsLeft.filter { $0.id != id }) }
+    /// Skips stop `id` (N8: a new route without it). In continuous mode a stop awaiting the app is finished as
+    /// `completeStop` finishes it, with the state `skipped` (N25).
+    public func skipStop(_ id: String) {
+        guard !disposed else { return }
+        if options.continuous {
+            handleStops(core.skipStop(id))
+        } else {
+            setStopsLeft(stopsLeft.filter { $0.id != id })
+        }
+    }
+
+    /// The app's action at stop `id` is done (continuous mode, N25). Once every stop of its place is done or skipped
+    /// the next stop is the target and guidance goes on; after the last, `arrived`. A stop not reached yet is marked
+    /// done and dropped (a new route).
+    public func completeStop(_ id: String) {
+        guard !disposed else { return }
+        handleStops(core.completeStop(id))
+    }
+
+    /// `completeStop` for several stops at once (the stops of one place).
+    public func completeStops(_ ids: [String]) {
+        guard !disposed, let body = try? JSONEncoder().encode(ids) else { return }
+        handleStops(core.completeStops(body))
+    }
+
+    /// Stop `id`, done or skipped, is the target again (N25): awaiting the app at once when the vehicle is within
+    /// `leftM` of it in continuous mode, else pending with a new route to it.
+    public func reopenStop(_ id: String) {
+        guard !disposed else { return }
+        handleStops(core.reopenStop(id))
+    }
+
+    /// Every stop of the run with its state, from the core now: the stops no longer held first, then those held, in
+    /// order.
+    public func stopStates() -> [StopStatus] {
+        guard !disposed else { return [] }
+        return (try? JSONDecoder().decode([StopStatus].self, from: core.stopStates())) ?? []
+    }
+
+    /// The state of stop `id`, nil for a stop the run does not have.
+    public func state(ofStop id: String) -> StopState? { stopStatuses.first { $0.id == id }?.state }
 
     /// Ends guidance; a request in flight is forgotten.
     public func stop() {
@@ -144,6 +206,12 @@ public final class NavController: ObservableObject {
 
     // MARK: the core's events
 
+    /// The events of a call that changed the stops: their states read first, so the events go out with them.
+    private func handleStops(_ data: Data) {
+        refreshStops()
+        handle(data)
+    }
+
     /// The core's events, in order; the progress among them returned.
     @discardableResult
     private func handle(_ data: Data) -> NavProgress? {
@@ -153,31 +221,66 @@ public final class NavController: ObservableObject {
             return nil
         }
         var got: NavProgress?
+        var stopsMoved = false
         for e in events {
             switch e {
             case .state(let s):
                 state = s
                 if s == .failed { finishStart(NavRouteError(lastRouteError?.message ?? "the route could not be loaded", status: lastRouteError?.status)) }
                 if s == .idle { finishStart(NavRouteError("sNav: stopped")) ; offeredFaster = nil }
+                stopsMoved = true
             case .route(let r):
                 route = r
                 lastRouteError = nil
                 offeredFaster = nil
+                remember(r.stops)
+                stopsMoved = true
             case .progress(let p):
+                if p.stopStates != progress?.stopStates { stopsMoved = true }
                 progress = p
                 got = p
+            case .approach(let l, let s, let d):
+                approaching = StopApproach(leg: l, stop: s, distanceM: d)
+                stopsMoved = true
             case .fasterRoute(let f):
                 offeredFaster = f.taken ? nil : f
             case .needRoute(let n):
                 fetch(n)
-            default:
+            case .arrive, .leftUnfinished, .reroute:
+                stopsMoved = true
+            case .announcement, .unknown:
                 break
             }
+            // The stops' states before the event goes out, so a subscriber reads them as the event left them.
+            if stopsMoved, !disposed { refreshStops(); stopsMoved = false }
             subject.send(e)
             for c in streams.values { c.yield(e) }
             if case .route = e { finishStart(nil) }
         }
         return got
+    }
+
+    /// Adds stops not yet known to `runStops`, in order.
+    private func remember(_ stops: [NavStop]) {
+        var known = Set(runStops.map(\.id))
+        var all = runStops
+        for s in stops where !known.contains(s.id) {
+            known.insert(s.id)
+            all.append(s.plain)
+        }
+        if all != runStops { runStops = all }
+    }
+
+    /// The stops' states, the stops awaiting the app and the approach, from the core.
+    private func refreshStops() {
+        let states = stopStates()
+        if states != stopStatuses { stopStatuses = states }
+        let left = stopsLeft
+        remember(left)
+        let byId = Dictionary(states.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+        let waiting = left.filter { byId[$0.id] == .awaiting }.map(\.plain)
+        if waiting != awaiting { awaiting = waiting }
+        if let a = approaching, byId[a.stop.id] != .approaching { approaching = nil }
     }
 
     private func finishStart(_ error: Error?) {

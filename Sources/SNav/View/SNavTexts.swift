@@ -19,6 +19,24 @@ public struct SNavTexts {
     public var keep: String
     public var mute: String
     public var unmute: String
+    /// Continuous mode (DESIGN N24–N27). "Approaching %@" with the stop's name (`stopName`).
+    public var approaching: (String) -> String
+    /// "Arrived: %@" with the stop's name.
+    public var arrivedAt: (String) -> String
+    /// "Orders: %d".
+    public var orders: (Int) -> String
+    public var done: String
+    public var skip: String
+    public var goBack: String
+    /// "%@ is not finished" with the stop's name: shown and spoken when the vehicle leaves it (N26).
+    public var leftUnfinished: (String) -> String
+    /// The approach card's and the arrival panel's show / hide control.
+    public var show: String
+    public var hide: String
+    /// Spoken: "Approaching %1$@ in %2$@" with the stop's name and the distance in words.
+    public var sayApproaching: (String, String) -> String
+    /// Spoken: "You have arrived at %@".
+    public var sayArrived: (String) -> String
     public var locale: Locale
 
     /// The labels in `language` (a locale tag such as `de-DE`, `zh-Hans-CN`, `pt-PT`); English when sNav has none
@@ -39,7 +57,25 @@ public struct SNavTexts {
         keep = t("snav.keep")
         mute = t("snav.mute")
         unmute = t("snav.unmute")
+        let appr = t("snav.approaching"), arr = t("snav.arrived_at"), ord = t("snav.orders"), left = t("snav.left_unfinished")
+        let sayAppr = t("snav.say_approaching"), sayArr = t("snav.say_arrived")
+        approaching = { String(format: appr, $0) }
+        arrivedAt = { String(format: arr, $0) }
+        orders = { String(format: ord, $0) }
+        done = t("snav.done")
+        skip = t("snav.skip")
+        goBack = t("snav.go_back")
+        leftUnfinished = { String(format: left, $0) }
+        show = t("snav.show")
+        hide = t("snav.hide")
+        sayApproaching = { String(format: sayAppr, $0, $1) }
+        sayArrived = { String(format: sayArr, $0) }
         locale = Locale(identifier: language)
+    }
+
+    /// A stop as the labels name it: "Stop 4" (its number, else its id), or the run's end.
+    public func stopName(_ stop: NavStop) -> String {
+        stop.isEnd ? end : stopNumber(stop.stopNumber.map(String.init) ?? stop.id)
     }
 
     /// The localizations sNav has, as BCP 47 tags (`pt-PT`, `sr-Latn`, `zh-Hant`).
@@ -105,6 +141,25 @@ public struct SNavTexts {
         }
         f.numberFormatter.maximumFractionDigits = metres < 10000 ? 1 : 0
         f.numberFormatter.minimumFractionDigits = metres < 10000 ? 1 : 0
+        return f.string(from: Measurement(value: metres / 1000, unit: UnitLength.kilometers))
+    }
+
+    /// A distance to speak: as `distance`, with the units written out ("300 metres").
+    public func spokenDistance(_ metres: Double, miles: Bool) -> String {
+        let f = MeasurementFormatter()
+        f.locale = locale
+        f.unitOptions = .providedUnit
+        f.unitStyle = .long
+        f.numberFormatter.locale = locale
+        f.numberFormatter.maximumFractionDigits = 0
+        if miles {
+            let mi = metres / 1609.344
+            if mi < 0.1 { return f.string(from: Measurement(value: ((metres * 3.28084) / 50).rounded() * 50, unit: UnitLength.feet)) }
+            f.numberFormatter.maximumFractionDigits = mi < 10 ? 1 : 0
+            return f.string(from: Measurement(value: mi, unit: UnitLength.miles))
+        }
+        if metres < 1000 { return f.string(from: Measurement(value: (metres / 10).rounded() * 10, unit: UnitLength.meters)) }
+        f.numberFormatter.maximumFractionDigits = metres < 10000 ? 1 : 0
         return f.string(from: Measurement(value: metres / 1000, unit: UnitLength.kilometers))
     }
 

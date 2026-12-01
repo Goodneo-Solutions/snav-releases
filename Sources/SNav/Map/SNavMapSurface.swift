@@ -20,4 +20,14 @@ public protocol SNavMapSurface: AnyObject {
     func setLineArrow(_ id: String, from: Double?, to: Double?) async throws
     /// The tracking camera's zoom while it follows (M138).
     func setTrackingZoom(_ zoom: Double, seconds: Double) async
+    /// Every stop of the run as numbered pins (DESIGN N28), from `SNavMapPlan.stopMarkers`; called again with new
+    /// data as the stops' states change. A surface that has no pins of its own draws them as points.
+    func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws
+}
+
+public extension SNavMapSurface {
+    func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
+        await removeLayer(id)
+        try await addPoints(id, geoJSON, radius: 9, zIndex: zIndex)
+    }
 }

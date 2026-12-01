@@ -11,3 +11,15 @@
 "snav.keep" = "Jelenlegi útvonal megtartása";
 "snav.mute" = "Hang némítása";
 "snav.unmute" = "Hang bekapcsolása";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "Közeledik: %@";
+"snav.arrived_at" = "Megérkezett: %@";
+"snav.orders" = "Rendelések: %d";
+"snav.done" = "Kész";
+"snav.skip" = "Kihagyás";
+"snav.go_back" = "Vissza";
+"snav.left_unfinished" = "%@ nincs befejezve";
+"snav.show" = "Megjelenítés";
+"snav.hide" = "Elrejtés";
+"snav.say_approaching" = "%1$@: %2$@ múlva";
+"snav.say_arrived" = "Megérkezett: %@";

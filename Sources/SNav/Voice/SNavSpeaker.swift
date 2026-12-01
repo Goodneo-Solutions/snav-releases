@@ -53,8 +53,9 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         deactivateAudio()
     }
 
-    /// Speaks `text` now in the route's language.
-    public func say(_ text: String) {
+    /// Speaks `text` in the route's language: now, cutting off a text still being spoken, or with `interrupt` false
+    /// after it (sNav's own lines in continuous mode never cut off a maneuver).
+    public func say(_ text: String, interrupt: Bool = true) {
         guard !muted, !text.isEmpty else { return }
         let lang = nav.route?.language ?? "en-US"
         prepare(lang)
@@ -70,7 +71,7 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         let u = AVSpeechUtterance(string: text)
         u.voice = voice
         if let rate { u.rate = rate }
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        if interrupt, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         activateAudio()
         synthesizer.speak(u)
     }

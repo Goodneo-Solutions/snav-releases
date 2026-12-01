@@ -127,15 +127,18 @@ public final class SPathRouter: NavRouter {
 }
 
 /// Answers recorded routes without a network (example apps, replays, tests): `answers` in turn, the last again when
-/// they run out; every request kept in `requests`.
-public final class RecordedRouter: NavRouter {
-    public private(set) var answers: [Data]
-    public private(set) var requests: [NeedRoute] = []
+/// they run out; every request kept in `requests`. Safe for requests made at the same time (a reroute and a stop
+/// change in flight together).
+public final class RecordedRouter: NavRouter, @unchecked Sendable {
+    public let answers: [Data]
+    private let lock = NSLock()
+    private var kept: [NeedRoute] = []
+    public var requests: [NeedRoute] { lock.lock(); defer { lock.unlock() }; return kept }
     public init(_ answers: [Data]) { self.answers = answers }
 
     public func fetch(_ need: NeedRoute) async throws -> Data {
-        requests.append(need)
+        let n: Int = lock.withLock { kept.append(need); return kept.count }
         guard let last = answers.last else { throw NavRouteError("no recorded answer") }
-        return requests.count <= answers.count ? answers[requests.count - 1] : last
+        return n <= answers.count ? answers[n - 1] : last
     }
 }

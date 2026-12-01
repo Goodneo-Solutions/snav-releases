@@ -17,14 +17,17 @@ public final class SNavMapBinding {
     public var turnZoom = 18.0
     public var turnZoomWithinM = 200.0
     public var pitch = 45.0
-    /// Room at the bottom for the app's card (points): the position sits in the middle of what is left.
+    /// Room at the bottom for the app's card (points): the position sits in the middle of what is left. Set before
+    /// `attach`; afterwards `setBottomInset`.
     public var bottomInset = 0.0
 
     public static let legLayer = "snav-leg"
     public static let legCasing = "snav-leg-casing"
     public static let laterLayer = "snav-later"
     public static let stopsLayer = "snav-stops"
-    static let layers = [legLayer, legCasing, laterLayer, stopsLayer]
+    /// Continuous mode: every stop of the run as a numbered pin (N28), instead of the points of `stopsLayer`.
+    public static let stopPinsLayer = "snav-stop-pins"
+    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer]
 
     private var bag = Set<AnyCancellable>()
     private var drawnRoute: NavRoute?
@@ -36,7 +39,11 @@ public final class SNavMapBinding {
     /// The last error of a map call (drawing goes on).
     public private(set) var lastError: Error?
 
-    private enum Work { case redraw, progress(NavProgress) }
+    private var drawnPins: JSONValue?
+
+    private var attached = false
+
+    private enum Work { case redraw, progress(NavProgress), pins, inset }
 
     public init(surface: SNavMapSurface, nav: NavController) {
         self.surface = surface
@@ -46,20 +53,35 @@ public final class SNavMapBinding {
     /// Starts drawing; call once the map is ready.
     public func attach() async throws {
         try await surface.startFollowing(zoom: cruiseZoom, pitch: pitch, bottomInset: bottomInset)
+        attached = true
         nav.onRoute.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onArrive.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
+        if nav.options.continuous {
+            nav.$stopStatuses.combineLatest(nav.$runStops).sink { [weak self] _ in self?.enqueue(.pins) }.store(in: &bag)
+        }
         if nav.route != nil { enqueue(.redraw) }
     }
 
     /// Stops drawing and takes the layers away.
     public func detach() async {
+        attached = false
         bag.removeAll()
         queue.removeAll()
         for id in Self.layers { await surface.removeLayer(id) }
         drawnRoute = nil
         drawnLeg = -1
+        drawnPins = nil
         await surface.stopFollowing()
+    }
+
+    /// Changes the room at the bottom (points) the vehicle is kept above — for a sheet the app draws over the map
+    /// (React Native's arrival sheet, an app's own panel): the follow camera's bottom padding is set again at once.
+    public func setBottomInset(_ points: Double) {
+        let v = max(0, points)
+        guard v != bottomInset else { return }
+        bottomInset = v
+        if attached { enqueue(.inset) }
     }
 
     /// Waits until the map calls asked for so far are made (tests).
@@ -69,6 +91,8 @@ public final class SNavMapBinding {
 
     private func enqueue(_ w: Work) {
         if case .progress = w { queue.removeAll { if case .progress = $0 { return true }; return false } }
+        if case .pins = w { queue.removeAll { if case .pins = $0 { return true }; return false } }
+        if case .inset = w { queue.removeAll { if case .inset = $0 { return true }; return false } }
         queue.append(w)
         guard !working else { return }
         working = true
@@ -79,6 +103,10 @@ public final class SNavMapBinding {
                     switch next {
                     case .redraw: try await self.redraw()
                     case .progress(let p): try await self.onProgress(p)
+                    case .pins: try await self.drawPins()
+                    case .inset:
+                        try await self.surface.startFollowing(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
+                                                              bottomInset: self.bottomInset)
                     }
                 } catch {
                     self.lastError = error
@@ -102,14 +130,28 @@ public final class SNavMapBinding {
             try await surface.addLines(Self.laterLayer, plan.later, color: "#93c5fd", width: 5, opacity: 0.9, zIndex: 1)
             try await surface.addLines(Self.legCasing, plan.current, color: "#1e3a8a", width: 11, opacity: 0.95, zIndex: 2)
             try await surface.addLines(Self.legLayer, plan.current, color: "#2563eb", width: 7, opacity: 1, zIndex: 3)
-            try await surface.addPoints(Self.stopsLayer, plan.stops, radius: 8, zIndex: 4)
+            if nav.options.continuous {
+                drawnPins = nil
+                try await drawPins()
+            } else {
+                try await surface.addPoints(Self.stopsLayer, plan.stops, radius: 8, zIndex: 4)
+            }
         } else {
             try await surface.setData(Self.laterLayer, plan.later)
             try await surface.setData(Self.legCasing, plan.current)
             try await surface.setData(Self.legLayer, plan.current)
-            try await surface.setData(Self.stopsLayer, plan.stops)
+            if nav.options.continuous { try await drawPins() } else { try await surface.setData(Self.stopsLayer, plan.stops) }
         }
         try await surface.setLineProgressFollowingLocation(Self.legLayer)
+    }
+
+    /// Every stop of the run as a numbered pin (N28), drawn again only when a pin changed.
+    private func drawPins() async throws {
+        guard nav.route != nil else { return }
+        let pins = SNavMapPlan.stopMarkers(runStops: nav.runStops, statuses: nav.stopStatuses, target: nav.stopsLeft.first?.id)
+        if pins == drawnPins { return }
+        drawnPins = pins
+        try await surface.setStopMarkers(Self.stopPinsLayer, pins, zIndex: 4)
     }
 
     private func onProgress(_ p: NavProgress) async throws {

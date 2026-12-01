@@ -68,12 +68,23 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
     public var stopNumber: Int?
     /// The run's end (its end address), not a stop with orders.
     public var isEnd: Bool
+    /// This stop's approach distance in metres, instead of `NavOptions.approachM` (DESIGN N24).
+    public var approachM: Double?
+    /// This stop's arrival distance in metres, instead of `NavOptions.arriveM` (DESIGN N24).
+    public var arriveM: Double?
+    /// The stop's state as the core last gave it (`NavController.stopsLeft` carries it; DESIGN N25); never sent.
+    public var state: StopState?
 
-    public init(_ id: String, _ at: LngLat, orderIds: [Int64] = [], stopNumber: Int? = nil, isEnd: Bool = false) {
+    public init(_ id: String, _ at: LngLat, orderIds: [Int64] = [], stopNumber: Int? = nil, isEnd: Bool = false,
+                approachM: Double? = nil, arriveM: Double? = nil) {
         self.id = id; self.at = at; self.orderIds = orderIds; self.stopNumber = stopNumber; self.isEnd = isEnd
+        self.approachM = approachM; self.arriveM = arriveM
     }
 
-    enum CodingKeys: String, CodingKey { case id, at, orderIds = "order_ids", stopNumber = "stop_number", isEnd = "is_end" }
+    enum CodingKeys: String, CodingKey {
+        case id, at, orderIds = "order_ids", stopNumber = "stop_number", isEnd = "is_end"
+        case approachM = "approach_m", arriveM = "arrive_m", state
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,7 +93,64 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
         orderIds = (try? c.decodeIfPresent([Int64].self, forKey: .orderIds)) ?? []
         stopNumber = try? c.decodeIfPresent(Int.self, forKey: .stopNumber)
         isEnd = (try? c.decodeIfPresent(Bool.self, forKey: .isEnd)) ?? false
+        approachM = try? c.decodeIfPresent(Double.self, forKey: .approachM)
+        arriveM = try? c.decodeIfPresent(Double.self, forKey: .arriveM)
+        state = try? c.decodeIfPresent(StopState.self, forKey: .state)
     }
+
+    /// The stop as the core reads it: the distances only when set, the state never.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(at, forKey: .at)
+        try c.encode(orderIds, forKey: .orderIds)
+        try c.encodeIfPresent(stopNumber, forKey: .stopNumber)
+        try c.encode(isEnd, forKey: .isEnd)
+        try c.encodeIfPresent(approachM, forKey: .approachM)
+        try c.encodeIfPresent(arriveM, forKey: .arriveM)
+    }
+
+    /// The same stop without its state (states change; the stop does not).
+    var plain: NavStop { var s = self; s.state = nil; return s }
+}
+
+/// Where a stop is in continuous mode (DESIGN N25). With continuous mode off a stop reached is `done` at once.
+public enum StopState: String, Codable, Sendable {
+    case pending, approaching, awaiting, done, skipped
+
+    /// Done or skipped: no longer driven to.
+    public var isFinished: Bool { self == .done || self == .skipped }
+}
+
+/// A stop's id and state (progress `stop_states`, `NavController.stopStates()`).
+public struct StopStatus: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var state: StopState
+    public init(id: String, state: StopState) { self.id = id; self.state = state }
+
+    enum CodingKeys: String, CodingKey { case id, state }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(String.self, forKey: .id) { id = s } else { id = String(try c.decode(Int64.self, forKey: .id)) }
+        state = try c.decode(StopState.self, forKey: .state)
+    }
+}
+
+/// A stop coming near (DESIGN N24): the distance left along the route fell to its approach distance.
+public struct StopApproach: Equatable, Sendable {
+    public var leg: Int
+    public var stop: NavStop
+    public var distanceM: Double
+    public init(leg: Int, stop: NavStop, distanceM: Double) { self.leg = leg; self.stop = stop; self.distanceM = distanceM }
+}
+
+/// The vehicle went farther than `leftM` from a stop still awaiting the app (DESIGN N26); the stop stays the target.
+public struct StopLeftUnfinished: Equatable, Sendable {
+    public var stop: NavStop
+    /// Straight-line metres from the vehicle to the stop.
+    public var distanceM: Double
+    public init(stop: NavStop, distanceM: Double) { self.stop = stop; self.distanceM = distanceM }
 }
 
 /// sPath's maneuver types that end a leg.
@@ -212,10 +280,13 @@ public struct NavProgress: Decodable, Equatable, Sendable {
     /// Seconds from now to each stop still ahead.
     public var stopEtasS: [Double]
     public var snapped: Snapped
+    /// The state of each stop still ahead, in the order of `stopEtasS` (DESIGN N25).
+    public var stopStates: [StopStatus]
 
     enum CodingKeys: String, CodingKey {
         case leg, maneuver, alongLegM = "along_leg_m", toNextManeuverM = "to_next_maneuver_m", legLeftM = "leg_left_m"
         case legLeftS = "leg_left_s", runLeftM = "run_left_m", runLeftS = "run_left_s", stopEtasS = "stop_etas_s", snapped
+        case stopStates = "stop_states"
     }
 
     public init(from decoder: Decoder) throws {
@@ -230,6 +301,7 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         runLeftS = try c.num(.runLeftS)
         stopEtasS = ((try? c.decodeIfPresent([Double?].self, forKey: .stopEtasS)) ?? []).map { $0 ?? 0 }
         snapped = try c.decode(Snapped.self, forKey: .snapped)
+        stopStates = (try? c.decodeIfPresent([StopStatus].self, forKey: .stopStates)) ?? []
     }
 }
 
@@ -311,6 +383,14 @@ public struct NavOptions: Encodable, Equatable, Sendable {
     /// Ask the Open Platform for live traffic (`open_body.traffic`, N19); Superroute's driver route follows the
     /// client's own switch.
     public var liveTraffic = true
+    /// Continuous mode (DESIGN N23, N25): a stop reached waits for the app (`completeStop`, `skipStop`) before
+    /// guidance goes on. Off (the default), arrival goes on to the next stop by itself, as before.
+    public var continuous = false
+    /// Approach (N24): the distance left along the route to a stop at which it is near (m); a stop's own `approachM`
+    /// wins.
+    public var approachM: Double = 300
+    /// Left unfinished (N26): farther than this from a stop still awaiting the app (m).
+    public var leftM: Double = 150
 
     public init() {}
 
@@ -321,6 +401,7 @@ public struct NavOptions: Encodable, Equatable, Sendable {
         case arriveM = "arrive_m", arriveSpeed = "arrive_speed", arriveMs = "arrive_ms"
         case trafficCheckMs = "traffic_check_ms", fasterByS = "faster_by_s", fasterShare = "faster_share"
         case autoTrafficReroute = "auto_traffic_reroute", liveTraffic = "live_traffic"
+        case continuous, approachM = "approach_m", leftM = "left_m"
     }
 }
 
@@ -335,6 +416,10 @@ public enum NavEvent: Equatable, Sendable {
     case reroute(RerouteReason)
     case needRoute(NeedRoute)
     case fasterRoute(FasterRoute)
+    /// A stop coming near (N24, both modes): `distanceM` left along the route.
+    case approach(leg: Int, stop: NavStop, distanceM: Double)
+    /// Continuous mode (N26): the vehicle is more than `leftM` from a stop still awaiting the app.
+    case leftUnfinished(stop: NavStop, distanceM: Double)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
 }
@@ -343,7 +428,7 @@ extension NavEvent: Decodable {
     enum CodingKeys: String, CodingKey {
         case type, state, route, progress, announcement, leg, stop, reason, id, purpose
         case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
-        case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m"
+        case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m", distanceM = "distance_m"
     }
 
     public init(from decoder: Decoder) throws {
@@ -367,6 +452,10 @@ extension NavEvent: Decodable {
         case "faster_route":
             self = .fasterRoute(FasterRoute(savesS: try c.num(.savesS), taken: (try? c.decode(Bool.self, forKey: .taken)) ?? false,
                                             timeS: try c.num(.timeS), lengthM: try c.num(.lengthM)))
+        case "approach":
+            self = .approach(leg: try c.int(.leg), stop: try c.decode(NavStop.self, forKey: .stop), distanceM: try c.num(.distanceM))
+        case "left_unfinished":
+            self = .leftUnfinished(stop: try c.decode(NavStop.self, forKey: .stop), distanceM: try c.num(.distanceM))
         default: self = .unknown(type)
         }
     }

@@ -42,6 +42,136 @@ public struct SNavMapPlan: Equatable {
         .object(["type": .string("FeatureCollection"), "features": .array(features)])
     }
 
+    // MARK: numbered stops (N28)
+
+    /// Pin colours, as Superroute's route map and navigation preview draw stops (DESIGN N28): the stops to come
+    /// (#1a73e8), the current one (the route map's "on route" orange), done / skipped ones greyed, the run's end, the
+    /// order-count badge, the skipped stop's cross badge (the route map's "need reschedule" red).
+    public static let pinColor = "#1a73e8"
+    public static let currentPinColor = "#f16c24"
+    public static let finishedPinColor = "#9aa0a6"
+    public static let endPinColor = "#212529"
+    public static let badgeColor = "#e74c3c"
+    public static let crossBadgeColor = "#de0a1b"
+    /// Done and skipped pins, badges included, as the route map draws settled stops.
+    public static let finishedOpacity = 0.72
+
+    /// Every stop of the run as the route map draws it (DESIGN N28), as GeoJSON points with the properties a pin needs:
+    /// `id`, `label` (its stop number, else its place in the run), `orders` (its order count), `state`, `current`
+    /// (the stop the guidance leads to, or one awaiting the app), `end` (the run's end), `z` (done / skipped 1, the
+    /// stops to come 2, the current 3). The points are in drawing order (`z`, then the run's order), so a map that
+    /// draws them one over the other in data order keeps the current one on top.
+    public static func stopMarkers(runStops: [NavStop], statuses: [StopStatus], target: String?) -> JSONValue {
+        let byId = Dictionary(statuses.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+        var place = 0
+        let pins: [(z: Int, feature: JSONValue)] = runStops.map { s in
+            if !s.isEnd { place += 1 }
+            let state = byId[s.id] ?? .pending
+            let current = !state.isFinished && (s.id == target || state == .awaiting)
+            let z = current ? 3 : (state.isFinished ? 1 : 2)
+            return (z, .object([
+                "type": .string("Feature"),
+                "properties": .object([
+                    "id": .string(s.id),
+                    "label": .string(s.isEnd ? "" : String(s.stopNumber ?? place)),
+                    "orders": .number(Double(s.orderIds.count)),
+                    "state": .string(state.rawValue),
+                    "current": .bool(current),
+                    "end": .bool(s.isEnd),
+                    "z": .number(Double(z)),
+                    "marker-color": .string(pinColor(state: state, current: current, end: s.isEnd)),
+                ]),
+                "geometry": .object(["type": .string("Point"), "coordinates": .array([.number(s.at.lng), .number(s.at.lat)])]),
+            ]))
+        }
+        return collection(pins.enumerated().sorted { ($0.element.z, $0.offset) < ($1.element.z, $1.offset) }.map(\.element.feature))
+    }
+
+    static func pinColor(state: StopState, current: Bool, end: Bool) -> String {
+        // The same order on every platform: finished grey, then the current orange (the run's end too), the end dark.
+        if state.isFinished { return finishedPinColor }
+        if current { return currentPinColor }
+        return end ? endPinColor : pinColor
+    }
+
+    /// A pin's geometry (DESIGN N28), the same on every surface: a teardrop map pin whose round head carries the
+    /// number, its tip at the stop (the bottom centre of the box, the marker's anchor); badges on the head's circle,
+    /// the order count at its top right, the skipped cross at its top left.
+    public struct PinGeometry: Equatable {
+        /// The head's diameter: 32, the current pin 40.
+        public let head: Double
+        public let width: Double
+        public let height: Double
+        public let border = 3.0
+        public let badge = 18.0
+        public let fontSize: Double
+        public var radius: Double { head / 2 }
+        public var centre: (x: Double, y: Double) { (width / 2, Self.margin + radius) }
+        /// Where the head's outline meets the tip's sides (left, right).
+        public var tangents: (left: (x: Double, y: Double), right: (x: Double, y: Double)) {
+            let d = height - centre.y, phi = acos(radius / d)
+            return ((centre.x - radius * sin(phi), centre.y + radius * cos(phi)), (centre.x + radius * sin(phi), centre.y + radius * cos(phi)))
+        }
+        /// The badges' centres: on the head's circle at 45° (count, top right) and 135° (cross, top left).
+        public var countBadge: (x: Double, y: Double) { (centre.x + radius * 0.7071, centre.y - radius * 0.7071) }
+        public var crossBadge: (x: Double, y: Double) { (centre.x - radius * 0.7071, centre.y - radius * 0.7071) }
+        /// Room around the head for the badges.
+        static let margin = 12.0
+
+        public init(current: Bool) {
+            head = current ? 40 : 32
+            fontSize = current ? 16 : 14
+            width = head + 2 * Self.margin
+            height = Self.margin + head + head * 0.35
+        }
+
+        public static func == (a: PinGeometry, b: PinGeometry) -> Bool { a.head == b.head }
+    }
+
+    /// One stop pin as HTML, from `stopMarkers`' properties (the macOS map draws pins on its page): the teardrop pin
+    /// with its number, a red badge with the order count when several, done greyed, skipped greyed with a cross badge
+    /// and its number kept, the current one larger and orange, the run's end dark with a flag. Anchored at its bottom.
+    public static func stopPinHTML(_ p: [String: Any]) -> String {
+        let label = escape(p["label"] as? String ?? "")
+        let orders = (p["orders"] as? Double).map { Int($0) } ?? (p["orders"] as? Int ?? 0)
+        let state = StopState(rawValue: p["state"] as? String ?? "") ?? .pending
+        let current = p["current"] as? Bool ?? false
+        let end = p["end"] as? Bool ?? false
+        let g = PinGeometry(current: current)
+        let color = pinColor(state: state, current: current, end: end)
+        let opacity = state.isFinished ? finishedOpacity : 1
+        let (l, r) = g.tangents
+        func n(_ v: Double) -> String { String(format: "%.2f", v) }
+        let path = "M\(n(g.width / 2)) \(n(g.height)) L\(n(l.x)) \(n(l.y)) A\(n(g.radius)) \(n(g.radius)) 0 1 1 \(n(r.x)) \(n(r.y)) Z"
+        var html = "<div style=\"position:relative;width:\(n(g.width))px;height:\(n(g.height))px;opacity:\(opacity)\">"
+        html += "<svg width=\"\(n(g.width))\" height=\"\(n(g.height))\" style=\"position:absolute;left:0;top:0;overflow:visible;"
+        html += "filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))\"><path d=\"\(path)\" fill=\"\(color)\" stroke=\"#fff\" "
+        html += "stroke-width=\"\(n(g.border))\" stroke-linejoin=\"round\"/></svg>"
+        html += "<div style=\"position:absolute;left:\(n(g.centre.x - g.radius))px;top:\(n(g.centre.y - g.radius))px;width:\(n(g.head))px;"
+        html += "height:\(n(g.head))px;display:flex;align-items:center;justify-content:center;color:#fff;"
+        html += "font:700 \(n(g.fontSize))px -apple-system,sans-serif;text-shadow:0 1px 2px rgba(0,0,0,.5)\">\(end ? "&#9873;" : label)</div>"
+        if state == .skipped {
+            let c = g.crossBadge, h = g.badge / 2
+            html += "<svg width=\"\(n(g.badge))\" height=\"\(n(g.badge))\" style=\"position:absolute;left:\(n(c.x - h))px;top:\(n(c.y - h))px;overflow:visible\">"
+            html += "<circle cx=\"\(n(h))\" cy=\"\(n(h))\" r=\"\(n(h - 1))\" fill=\"\(crossBadgeColor)\" stroke=\"#fff\" stroke-width=\"2\"/>"
+            html += "<path d=\"M\(n(h - 4)) \(n(h - 4)) L\(n(h + 4)) \(n(h + 4)) M\(n(h + 4)) \(n(h - 4)) L\(n(h - 4)) \(n(h + 4))\" "
+            html += "stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
+        }
+        if orders > 1 {
+            let c = g.countBadge
+            let w = max(g.badge, Double(String(orders).count) * 7 + 8)
+            html += "<div style=\"position:absolute;left:\(n(c.x - w / 2))px;top:\(n(c.y - g.badge / 2))px;width:\(n(w))px;height:\(n(g.badge))px;"
+            html += "box-sizing:border-box;border-radius:\(n(g.badge / 2))px;background:\(badgeColor);border:2px solid #fff;color:#fff;"
+            html += "font:700 10px -apple-system,sans-serif;line-height:\(n(g.badge - 4))px;text-align:center\">\(orders)</div>"
+        }
+        return html + "</div>"
+    }
+
+    private static func escape(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
     /// The next maneuver after the one the driver is on, nil on the leg's last.
     public static func nextManeuver(_ route: NavRoute, _ p: NavProgress) -> NavManeuver? {
         guard route.legs.indices.contains(p.leg) else { return nil }

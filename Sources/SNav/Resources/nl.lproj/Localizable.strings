@@ -11,3 +11,15 @@
 "snav.keep" = "Deze route houden";
 "snav.mute" = "Stem uit";
 "snav.unmute" = "Stem aan";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "Bijna bij %@";
+"snav.arrived_at" = "Aangekomen: %@";
+"snav.orders" = "Orders: %d";
+"snav.done" = "Klaar";
+"snav.skip" = "Overslaan";
+"snav.go_back" = "Terugrijden";
+"snav.left_unfinished" = "%@ is niet afgerond";
+"snav.show" = "Tonen";
+"snav.hide" = "Verbergen";
+"snav.say_approaching" = "Over %2$@ bij %1$@";
+"snav.say_arrived" = "U bent bij %@";

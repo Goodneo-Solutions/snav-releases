@@ -66,6 +66,14 @@ public final class SNavSMapMacSurface: SNavMapSurface {
     public func setTrackingZoom(_ zoom: Double, seconds: Double) async {
         try? await js("m.setTrackingCamera({zoom: zoom}, {duration: ms});", ["zoom": zoom, "ms": seconds * 1000])
     }
+
+    /// sMap's custom markers on the map's page (`SMapMacMarkerOptions`, HTML from `SNavMapPlan.stopPinHTML`), drawn
+    /// again whole when the stops' states change; the points come in drawing order (the current one last, on top).
+    public func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
+        map.removeLayer(id)
+        let o = SMapMacMarkerOptions(anchor: .bottom, idProperty: "id") { SNavMapPlan.stopPinHTML($0) }
+        try map.addCustomMarkers(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
+    }
 }
 
 public extension SNavMapBinding {

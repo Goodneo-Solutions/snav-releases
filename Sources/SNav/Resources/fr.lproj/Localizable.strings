@@ -11,3 +11,15 @@
 "snav.keep" = "Garder cet itinéraire";
 "snav.mute" = "Couper la voix";
 "snav.unmute" = "Activer la voix";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "Bientôt : %@";
+"snav.arrived_at" = "Arrivé : %@";
+"snav.orders" = "Commandes : %d";
+"snav.done" = "Terminé";
+"snav.skip" = "Passer";
+"snav.go_back" = "Revenir";
+"snav.left_unfinished" = "%@ n’est pas terminé";
+"snav.show" = "Afficher";
+"snav.hide" = "Masquer";
+"snav.say_approaching" = "%1$@ dans %2$@";
+"snav.say_arrived" = "Vous êtes arrivé : %@";

@@ -11,3 +11,15 @@
 "snav.keep" = "保持目前路線";
 "snav.mute" = "關閉語音";
 "snav.unmute" = "開啟語音";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "即將到達%@";
+"snav.arrived_at" = "已到達：%@";
+"snav.orders" = "訂單：%d";
+"snav.done" = "完成";
+"snav.skip" = "略過";
+"snav.go_back" = "返回";
+"snav.left_unfinished" = "%@尚未完成";
+"snav.show" = "展開";
+"snav.hide" = "收起";
+"snav.say_approaching" = "%2$@後到達%1$@";
+"snav.say_arrived" = "已到達%@";

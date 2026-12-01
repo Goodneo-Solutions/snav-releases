@@ -11,3 +11,15 @@
 "snav.keep" = "Zadrži ovu rutu";
 "snav.mute" = "Isključi glas";
 "snav.unmute" = "Uključi glas";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "Približavate se: %@";
+"snav.arrived_at" = "Stigli ste: %@";
+"snav.orders" = "Porudžbine: %d";
+"snav.done" = "Gotovo";
+"snav.skip" = "Preskoči";
+"snav.go_back" = "Vrati se";
+"snav.left_unfinished" = "%@ nije završeno";
+"snav.show" = "Prikaži";
+"snav.hide" = "Sakrij";
+"snav.say_approaching" = "%1$@ za %2$@";
+"snav.say_arrived" = "Stigli ste: %@";

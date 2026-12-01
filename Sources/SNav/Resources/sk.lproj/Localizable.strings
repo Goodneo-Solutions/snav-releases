@@ -11,3 +11,15 @@
 "snav.keep" = "Ponechať túto trasu";
 "snav.mute" = "Stlmiť hlas";
 "snav.unmute" = "Zapnúť hlas";
+/* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
+"snav.approaching" = "Blížite sa: %@";
+"snav.arrived_at" = "Prišli ste: %@";
+"snav.orders" = "Objednávky: %d";
+"snav.done" = "Hotovo";
+"snav.skip" = "Preskočiť";
+"snav.go_back" = "Vrátiť sa";
+"snav.left_unfinished" = "%@ nie je dokončená";
+"snav.show" = "Zobraziť";
+"snav.hide" = "Skryť";
+"snav.say_approaching" = "%1$@ o %2$@";
+"snav.say_arrived" = "Prišli ste: %@";

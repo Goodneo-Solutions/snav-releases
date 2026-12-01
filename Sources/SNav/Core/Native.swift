@@ -27,6 +27,16 @@ final class SNavNative {
 
     func setStops(_ stops: Data) -> Data { SNavNative.withText(stops) { SNavNative.take(snav_set_stops(h, $0)) } }
 
+    func skipStop(_ id: String) -> Data { SNavNative.withText(Data(id.utf8)) { SNavNative.take(snav_skip_stop(h, $0)) } }
+
+    func completeStop(_ id: String) -> Data { SNavNative.withText(Data(id.utf8)) { SNavNative.take(snav_complete_stop(h, $0)) } }
+
+    func completeStops(_ ids: Data) -> Data { SNavNative.withText(ids) { SNavNative.take(snav_complete_stops(h, $0)) } }
+
+    func reopenStop(_ id: String) -> Data { SNavNative.withText(Data(id.utf8)) { SNavNative.take(snav_reopen_stop(h, $0)) } }
+
+    func stopStates() -> Data { SNavNative.take(snav_stop_states(h)) }
+
     func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
 
     func stop() -> Data { SNavNative.take(snav_stop(h)) }

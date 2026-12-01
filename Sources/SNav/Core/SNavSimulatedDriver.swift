@@ -54,6 +54,38 @@ public final class SNavSimulatedDriver {
         }
     }
 
+    /// Drives in real time from now in continuous mode (DESIGN N25): after each leg it stands at the stop, a fix every
+    /// `interval`, until `nav` has no stop awaiting the app, then drives the next leg.
+    public func start(waitingAt nav: NavController) {
+        stop()
+        let ns = UInt64(interval * 1_000_000_000)
+        let legs = route.legs.filter { $0.shape.count > 1 }
+        task = Task { [weak self] in
+            for leg in legs {
+                guard let self else { return }
+                var t = Int64(Date().timeIntervalSince1970 * 1000)
+                var d = 0.0
+                while d < leg.shapeM {
+                    try? await Task.sleep(nanoseconds: ns)
+                    guard !Task.isCancelled else { return }
+                    let (p, b) = Self.point(leg, d)
+                    self.subject.send(NavFix(p, speed: self.speed, course: b, time: t))
+                    t += Int64(self.interval * 1000)
+                    d += self.speed * self.interval
+                }
+                var stood = 0
+                // Stands for its dwell, then for as long as a stop awaits the app.
+                while stood < self.dwellS || !nav.awaiting.isEmpty {
+                    try? await Task.sleep(nanoseconds: ns)
+                    guard !Task.isCancelled else { return }
+                    self.subject.send(NavFix(leg.shape.last!, speed: 0, time: Int64(Date().timeIntervalSince1970 * 1000)))
+                    stood += 1
+                    if nav.state == .arrived || nav.state == .idle { break }
+                }
+            }
+        }
+    }
+
     public func stop() {
         task?.cancel()
         task = nil
