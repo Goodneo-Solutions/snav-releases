@@ -1,0 +1,131 @@
+import Foundation
+
+/// The guidance view's own labels and number formats (DESIGN N15). The instructions come from sPath already in the
+/// route's language; only these few are sNav's, in 14 languages (`Resources/<lang>.lproj/Localizable.strings`). An
+/// app may replace any of them.
+public struct SNavTexts {
+    public var arriving: String
+    public var rerouting: String
+    public var loading: String
+    public var failed: String
+    /// "Stops left: %d".
+    public var stopsLeft: (Int) -> String
+    public var end: String
+    /// "Stop %@" with the stop's number.
+    public var stopNumber: (String) -> String
+    /// "Faster route available: %@ less" with the time saved.
+    public var fasterRoute: (String) -> String
+    public var take: String
+    public var keep: String
+    public var mute: String
+    public var unmute: String
+    public var locale: Locale
+
+    /// The labels in `language` (a locale tag such as `de-DE`, `zh-Hans-CN`, `pt-PT`); English when sNav has none
+    /// for it.
+    public init(language: String = Locale.preferredLanguages.first ?? "en") {
+        let b = SNavTexts.bundle(for: language)
+        func t(_ k: String) -> String { b.localizedString(forKey: k, value: nil, table: nil) }
+        arriving = t("snav.arriving")
+        rerouting = t("snav.rerouting")
+        loading = t("snav.loading")
+        failed = t("snav.failed")
+        let stops = t("snav.stops_left"), number = t("snav.stop_number"), faster = t("snav.faster_route")
+        stopsLeft = { String(format: stops, $0) }
+        end = t("snav.end")
+        stopNumber = { String(format: number, $0) }
+        fasterRoute = { String(format: faster, $0) }
+        take = t("snav.take")
+        keep = t("snav.keep")
+        mute = t("snav.mute")
+        unmute = t("snav.unmute")
+        locale = Locale(identifier: language)
+    }
+
+    /// The localizations sNav has, as BCP 47 tags (`pt-PT`, `sr-Latn`, `zh-Hant`).
+    public static var languages: [String] { Bundle.module.localizations.filter { $0 != "Base" }.map(tagCase).sorted() }
+
+    /// Some SwiftPM versions (Xcode 16) write the `.lproj` folders in lower case (`zh-hant.lproj`): a tag in its
+    /// usual case (language lower, script title, region upper).
+    static func tagCase(_ tag: String) -> String {
+        tag.split(separator: "-").enumerated().map { i, part in
+            let p = String(part)
+            if i == 0 { return p.lowercased() }
+            if p.count == 4 { return p.prefix(1).uppercased() + p.dropFirst().lowercased() }
+            if p.count == 2 { return p.uppercased() }
+            return p
+        }.joined(separator: "-")
+    }
+
+    /// The `.lproj` folder of a localization, whatever case the build wrote it in.
+    private static func lproj(_ name: String) -> Bundle? {
+        let actual = Bundle.module.localizations.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name
+        guard let path = Bundle.module.path(forResource: actual, ofType: "lproj") else { return nil }
+        return Bundle(path: path)
+    }
+
+    /// The `.lproj` bundle that best fits `language`.
+    static func bundle(for language: String) -> Bundle {
+        let tag = language.replacingOccurrences(of: "_", with: "-")
+        let have = Bundle.module.localizations
+        var pick = Bundle.preferredLocalizations(from: have, forPreferences: [tag]).first
+        // Without a script, Chinese of Taiwan, Hong Kong and Macao is Traditional; Serbian is written in Latin here.
+        let lower = tag.lowercased()
+        if lower.hasPrefix("zh") && !lower.contains("hans") && (lower.hasSuffix("-tw") || lower.hasSuffix("-hk") || lower.hasSuffix("-mo")) { pick = "zh-Hant" }
+        if lower.hasPrefix("zh") && pick == nil { pick = "zh-Hans" }
+        if lower.hasPrefix("sr") { pick = "sr-Latn" }
+        if lower.hasPrefix("pt") { pick = "pt-PT" }
+        if let p = pick, let b = lproj(p) { return b }
+        if let b = lproj("en") { return b }
+        return Bundle.module
+    }
+
+    // MARK: numbers (the system's own words for units and time)
+
+    /// A distance as a driver reads it: metres in tens, then kilometres; or feet in fifties, then miles.
+    public func distance(_ metres: Double, miles: Bool) -> String {
+        let f = MeasurementFormatter()
+        f.locale = locale
+        f.unitOptions = .providedUnit
+        f.unitStyle = .medium
+        f.numberFormatter.locale = locale
+        if miles {
+            let mi = metres / 1609.344
+            if mi < 0.1 {
+                f.numberFormatter.maximumFractionDigits = 0
+                return f.string(from: Measurement(value: ((metres * 3.28084) / 50).rounded() * 50, unit: UnitLength.feet))
+            }
+            f.numberFormatter.maximumFractionDigits = mi < 10 ? 1 : 0
+            f.numberFormatter.minimumFractionDigits = mi < 10 ? 1 : 0
+            return f.string(from: Measurement(value: mi, unit: UnitLength.miles))
+        }
+        if metres < 1000 {
+            f.numberFormatter.maximumFractionDigits = 0
+            return f.string(from: Measurement(value: (metres / 10).rounded() * 10, unit: UnitLength.meters))
+        }
+        f.numberFormatter.maximumFractionDigits = metres < 10000 ? 1 : 0
+        f.numberFormatter.minimumFractionDigits = metres < 10000 ? 1 : 0
+        return f.string(from: Measurement(value: metres / 1000, unit: UnitLength.kilometers))
+    }
+
+    /// A time left: hours and minutes, or minutes.
+    public func duration(_ seconds: Double) -> String {
+        let f = DateComponentsFormatter()
+        var cal = Calendar.current
+        cal.locale = locale
+        f.calendar = cal
+        f.unitsStyle = .abbreviated
+        f.allowedUnits = seconds >= 3600 ? [.hour, .minute] : [.minute]
+        f.zeroFormattingBehavior = .dropLeading
+        return f.string(from: max(0, (seconds / 60).rounded() * 60)) ?? ""
+    }
+
+    /// A time of day (an arrival).
+    public func clock(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = locale
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f.string(from: date)
+    }
+}

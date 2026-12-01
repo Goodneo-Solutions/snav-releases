@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "Hamarosan megérkezik";
+"snav.rerouting" = "Új útvonal keresése…";
+"snav.loading" = "Útvonal betöltése…";
+"snav.failed" = "Az útvonalat nem sikerült betölteni.";
+"snav.stops_left" = "Hátralévő megállók: %d";
+"snav.end" = "A túra vége";
+"snav.stop_number" = "%@. megálló";
+"snav.faster_route" = "Gyorsabb útvonal érhető el: %@ megtakarítás";
+"snav.take" = "Elfogadás";
+"snav.keep" = "Jelenlegi útvonal megtartása";
+"snav.mute" = "Hang némítása";
+"snav.unmute" = "Hang bekapcsolása";

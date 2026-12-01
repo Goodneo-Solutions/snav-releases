@@ -1,0 +1,13 @@
+/* sNav guidance view labels (DESIGN N15). The instructions themselves come from sPath, translated. */
+"snav.arriving" = "即将到达";
+"snav.rerouting" = "正在重新规划路线…";
+"snav.loading" = "正在加载路线…";
+"snav.failed" = "无法加载路线。";
+"snav.stops_left" = "剩余站点：%d";
+"snav.end" = "行程终点";
+"snav.stop_number" = "第 %@ 站";
+"snav.faster_route" = "有更快的路线：节省 %@";
+"snav.take" = "采用";
+"snav.keep" = "保持当前路线";
+"snav.mute" = "关闭语音";
+"snav.unmute" = "开启语音";
