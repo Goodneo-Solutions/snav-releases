@@ -21,7 +21,7 @@ let package = Package(
         .binaryTarget(
             name: "SNavCore",
             url: "\(release)/snav_core.xcframework.zip",
-            checksum: "b2c671f189536a3a29f2582bf1b070a344dce51d7566a65c485fc62d354113ff"
+            checksum: "63f9c33b951d9bd8ced162fe5456bc0d062b02248e609e3ba06eac2b1c72311f"
         ),
         .target(
             name: "SNav",
