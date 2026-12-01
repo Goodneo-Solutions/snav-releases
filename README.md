@@ -1,19 +1,62 @@
 # sNav SDK
 
 In-app turn-by-turn navigation for driver apps: a whole delivery run guided continuously in the run's own order,
-drawn on the sMap SDK, with voice guidance in the device's language and live traffic where Superroute has it.
+drawn on the sMap SDK, with voice guidance in the device's language and live traffic where Superroute has it. One
+navigation core (Rust) under every platform; one version for all of them.
 
-This repository holds the released packages only; the SDK's source is private.
+This repository holds the released packages only; the SDK's source is private. Documentation:
+https://open.superroute.ca/developer/snav
 
 ## Install
 
-| Platform | Package |
+| Platform | Install |
 |---|---|
-| Flutter | `snav: ^0.1.0` in `pubspec.yaml` ([pub.dev](https://pub.dev/packages/snav)), with `smap_flutter: ^1.6.18` |
-| Native libraries | [Releases](https://github.com/Goodneo-Solutions/snav-releases/releases): `snav_core.xcframework.zip` (iOS devices and simulators), `snav-android-jniLibs.zip` (arm64-v8a, armeabi-v7a, x86_64), `snav.h` (the C interface), `SHA256SUMS` |
+| iOS 15+ and macOS 12+ (Swift Package Manager) | `.package(url: "https://github.com/Goodneo-Solutions/snav-releases", from: "<version>")`, product `SNav` |
+| Android 6.0+ (API 23, Gradle) | repository `https://goodneo-solutions.github.io/snav-releases/maven`; `implementation("ca.superroute:snav:<version>")`, Compose: `ca.superroute:snav-compose` |
+| Web (JavaScript) | `npm install @superrouteca/snav @superrouteca/smap` |
+| React | `npm install @superrouteca/snav-react @superrouteca/snav @superrouteca/smap` |
+| React Native | `npm install @superrouteca/snav-react-native` |
+| Flutter | `snav: ^<version>` in `pubspec.yaml` ([pub.dev](https://pub.dev/packages/snav)), with `smap_flutter` |
+| Windows (.NET 8) | `dotnet add package Superroute.SNav.Wpf` or `dotnet add package Superroute.SNav.WinForms` (core: `Superroute.SNav`) |
+| Native libraries | [Releases](https://github.com/Goodneo-Solutions/snav-releases/releases): `snav_core.xcframework.zip`, `snav-android-jniLibs.zip`, `snav.h` (the C interface), `snav.wasm`, the npm and NuGet packages, `SHA256SUMS` |
 
-Android 7.0 (API 24) and later; iOS 15 and later. Android, iOS, Web, React Native and Windows packages of their
-own will follow over the same core.
+### Swift Package Manager
+
+```swift
+.package(url: "https://github.com/Goodneo-Solutions/snav-releases", from: "<version>")
+// target dependency:
+.product(name: "SNav", package: "snav-releases")
+```
+
+`SNavCore` (the navigation core) is the XCFramework attached to each GitHub Release, checked by its checksum; the
+package brings the sMap SDK as its own dependency.
+
+### Gradle
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://goodneo-solutions.github.io/smap-sdk-releases/maven") }
+        maven { url = uri("https://goodneo-solutions.github.io/snav-releases/maven") }
+    }
+}
+
+// app/build.gradle.kts
+dependencies {
+    implementation("ca.superroute:snav:<version>")
+}
+```
+
+## What is here
+
+- `Package.swift`, `Sources/SNav`: the Swift package of the latest release.
+- `maven/`: the Android artifacts of every release, served by GitHub Pages.
+- Every release's files on its [GitHub Release](https://github.com/Goodneo-Solutions/snav-releases/releases).
+
+All of it is written by sNav's release workflow; nothing here is edited by hand.
 
 ## Versions
 
