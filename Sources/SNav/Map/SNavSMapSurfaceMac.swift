@@ -67,6 +67,9 @@ public final class SNavSMapMacSurface: SNavMapSurface {
         try? await js("m.setTrackingCamera({zoom: zoom}, {duration: ms});", ["zoom": zoom, "ms": seconds * 1000])
     }
 
+    /// sMap's own Swift call (1.6.20), which the page keeps when it starts again.
+    public func setMaxFps(_ fps: Int?) async { await map.setMaxFps(fps) }
+
     /// Grey lines with their "+N min" written along them; a tap chooses (sMap's `onTap`).
     public func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws {
         map.removeLayer(id)

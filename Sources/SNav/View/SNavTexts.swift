@@ -17,8 +17,11 @@ public struct SNavTexts {
     public var fasterRoute: (String) -> String
     public var take: String
     public var keep: String
+    /// The voice button's name, what a tap does: "Mute" while the voice is on, "Unmute" while it is off.
     public var mute: String
     public var unmute: String
+    /// The close control's name and the button of the default end-of-run panel: "Close".
+    public var exit: String
     /// Continuous mode (DESIGN N24–N27). "Approaching %@" with the stop's name (`stopName`).
     public var approaching: (String) -> String
     /// "Arrived: %@" with the stop's name.
@@ -76,6 +79,7 @@ public struct SNavTexts {
         keep = t("snav.keep")
         mute = t("snav.mute")
         unmute = t("snav.unmute")
+        exit = t("snav.exit")
         let appr = t("snav.approaching"), arr = t("snav.arrived_at"), ord = t("snav.orders"), left = t("snav.left_unfinished")
         let sayAppr = t("snav.say_approaching"), sayArr = t("snav.say_arrived")
         approaching = { String(format: appr, $0) }

@@ -60,6 +60,62 @@ public extension NavFix {
 }
 #endif
 
+/// Where a stop's approach on foot begins (DESIGN N48): the parking point the leg ends at.
+public struct NavPortal: Equatable, Hashable, Sendable {
+    public var at: LngLat
+    public var radiusM: Double?
+    /// The side of the road, as Superroute names it.
+    public var side: String?
+    public init(_ at: LngLat, radiusM: Double? = nil, side: String? = nil) { self.at = at; self.radiusM = radiusM; self.side = side }
+
+    init?(_ j: JSONValue?) {
+        guard let lat = j?["lat"]?.doubleValue, let lng = j?["lng"]?.doubleValue else { return nil }
+        at = LngLat(lng, lat)
+        radiusM = j?["radius_m"]?.doubleValue
+        side = j?["side"]?.stringValue
+    }
+}
+
+/// A stop's approach on foot (DESIGN N48), as Superroute's route answer gave it for a stop whose address has an indoor
+/// site: the leg ends at `portal` (the parking point), the driver walks on. sNav draws and speaks nothing of it; the
+/// app continues with what it has. `raw` is the answer's object untouched (keys a later Superroute adds are there).
+public struct NavStopApproach: Equatable, Hashable, Sendable {
+    public var portal: NavPortal?
+    /// The walk from the parking point to the delivery point, one way: seconds and metres.
+    public var walkS: Double?
+    public var walkM: Double?
+    /// The walk back to the parking point (seconds); nil when the answer gave none (an older Superroute).
+    public var walkBackS: Double?
+    public var site: String?
+    /// Ids given as numbers are read as text.
+    public var deliveryPointId: String?
+    public var buildingId: String?
+    /// The building has door codes the driver may ask for.
+    public var doorCodes: Bool
+    public var raw: JSONValue
+
+    /// Reads Superroute's object; nil when `raw` is not an object.
+    public init?(raw: JSONValue?) {
+        guard let raw, case .object = raw else { return nil }
+        func text(_ v: JSONValue?) -> String? {
+            switch v {
+            case .string(let s)?: return s
+            case .number(let n)?: return n.rounded() == n && abs(n) < 9.0e15 ? String(Int64(n)) : String(n)
+            default: return nil
+            }
+        }
+        self.raw = raw
+        portal = NavPortal(raw["portal"])
+        walkS = raw["walk_s"]?.doubleValue
+        walkM = raw["walk_m"]?.doubleValue
+        walkBackS = raw["walk_back_s"]?.doubleValue
+        site = text(raw["site"])
+        deliveryPointId = text(raw["delivery_point_id"])
+        buildingId = text(raw["building_id"])
+        doorCodes = raw["door_codes"]?.boolValue == true
+    }
+}
+
 /// A stop to drive to; from Superroute's run, with its orders.
 public struct NavStop: Codable, Equatable, Hashable, Sendable {
     public var id: String
@@ -74,16 +130,20 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
     public var arriveM: Double?
     /// The stop's state as the core last gave it (`NavController.stopsLeft` carries it; DESIGN N25); never sent.
     public var state: StopState?
+    /// The stop's approach on foot (N48), when Superroute's answer gave one; nil otherwise.
+    public var approach: NavStopApproach?
+    /// Anything else Superroute's answer gave under the stop's `extra`, untouched (N48); empty when none.
+    public var extra: [String: JSONValue] = [:]
 
     public init(_ id: String, _ at: LngLat, orderIds: [Int64] = [], stopNumber: Int? = nil, isEnd: Bool = false,
-                approachM: Double? = nil, arriveM: Double? = nil) {
+                approachM: Double? = nil, arriveM: Double? = nil, approach: NavStopApproach? = nil, extra: [String: JSONValue] = [:]) {
         self.id = id; self.at = at; self.orderIds = orderIds; self.stopNumber = stopNumber; self.isEnd = isEnd
-        self.approachM = approachM; self.arriveM = arriveM
+        self.approachM = approachM; self.arriveM = arriveM; self.approach = approach; self.extra = extra
     }
 
     enum CodingKeys: String, CodingKey {
         case id, at, orderIds = "order_ids", stopNumber = "stop_number", isEnd = "is_end"
-        case approachM = "approach_m", arriveM = "arrive_m", state
+        case approachM = "approach_m", arriveM = "arrive_m", state, approach, extra
     }
 
     public init(from decoder: Decoder) throws {
@@ -96,9 +156,11 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
         approachM = try? c.decodeIfPresent(Double.self, forKey: .approachM)
         arriveM = try? c.decodeIfPresent(Double.self, forKey: .arriveM)
         state = try? c.decodeIfPresent(StopState.self, forKey: .state)
+        approach = NavStopApproach(raw: try? c.decodeIfPresent(JSONValue.self, forKey: .approach))
+        extra = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .extra)) ?? [:]
     }
 
-    /// The stop as the core reads it: the distances only when set, the state never.
+    /// The stop as the core reads it: the distances, the approach and `extra` only when set, the state never.
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
@@ -108,6 +170,8 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
         try c.encode(isEnd, forKey: .isEnd)
         try c.encodeIfPresent(approachM, forKey: .approachM)
         try c.encodeIfPresent(arriveM, forKey: .arriveM)
+        try c.encodeIfPresent(approach?.raw, forKey: .approach)
+        if !extra.isEmpty { try c.encode(extra, forKey: .extra) }
     }
 
     /// The same stop without its state (states change; the stop does not).
@@ -307,12 +371,15 @@ public struct NavProgress: Decodable, Equatable, Sendable {
     public var returnToRoute: ReturnToRoute?
     /// The road's name at the place (free drive, N41).
     public var roadName: String?
+    /// A long straight stretch (N49, only with `NavOptions.power` saving): the next maneuver is far, the vehicle moves,
+    /// the route is held. The map draws less often; an app may slow its own work too.
+    public var calm = false
 
     enum CodingKeys: String, CodingKey {
         case leg, maneuver, alongLegM = "along_leg_m", toNextManeuverM = "to_next_maneuver_m", legLeftM = "leg_left_m"
         case legLeftS = "leg_left_s", runLeftM = "run_left_m", runLeftS = "run_left_s", stopEtasS = "stop_etas_s", snapped
         case stopStates = "stop_states", lanes, sign, speedLimitKph = "speed_limit_kph", estimated
-        case returnToRoute = "return_to_route", roadName = "road_name"
+        case returnToRoute = "return_to_route", roadName = "road_name", calm
     }
 
     public init(from decoder: Decoder) throws {
@@ -334,6 +401,7 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         estimated = (try? c.decodeIfPresent(Bool.self, forKey: .estimated)) ?? false
         returnToRoute = try? c.decodeIfPresent(ReturnToRoute.self, forKey: .returnToRoute)
         roadName = try? c.decodeIfPresent(String.self, forKey: .roadName)
+        calm = (try? c.decodeIfPresent(Bool.self, forKey: .calm)) ?? false
     }
 }
 
@@ -400,6 +468,14 @@ public struct NeedRoute: Equatable, Sendable {
     }
 }
 
+/// How much the navigation may spend to look smooth (DESIGN N49).
+public enum NavPower: String, Codable, Sendable {
+    /// As always: every place drawn.
+    case full
+    /// A calmer map on long straight stretches (`NavProgress.calm`).
+    case saving
+}
+
 /// The thresholds of DESIGN N5–N7 and N9, as the core reads them (snake_case keys).
 public struct NavOptions: Encodable, Equatable, Sendable {
     public var offRouteM: Double = 40
@@ -451,6 +527,14 @@ public struct NavOptions: Encodable, Equatable, Sendable {
     public var motionRateHz: Double = 20
     /// Anonymous speed probes (N43); the server's answer (`probes`) replaces it once given.
     public var shareSpeeds = false
+    /// Progress reports to Superroute (N47): one every this long (ms) while guiding one of its routes.
+    public var reportEveryMs: Int64 = 60_000
+    /// Power (N49). With `.saving` the progress is `calm` once, for `calmAfterMs`, the next maneuver has been farther
+    /// than `calmManeuverM` (m) and the speed over `calmSpeed` (m/s) on the route.
+    public var power: NavPower = .full
+    public var calmManeuverM: Double = 1000
+    public var calmSpeed: Double = 8
+    public var calmAfterMs: Int64 = 5000
 
     public init() {}
 
@@ -466,6 +550,8 @@ public struct NavOptions: Encodable, Equatable, Sendable {
         case lostAccuracyM = "lost_accuracy_m", lostDecayMs = "lost_decay_ms", lostMaxM = "lost_max_m"
         case alternativesWindowM = "alternatives_window_m", alternativesWindowMs = "alternatives_window_ms"
         case motion, motionRateHz = "motion_rate_hz", shareSpeeds = "share_speeds"
+        case reportEveryMs = "report_every_ms", power, calmManeuverM = "calm_maneuver_m", calmSpeed = "calm_speed"
+        case calmAfterMs = "calm_after_ms"
     }
 }
 
@@ -497,6 +583,9 @@ public enum NavEvent: Equatable, Sendable {
     case needMatch(NeedMatch)
     /// Anonymous speed probes (N43): samples the router posts (`sendProbes`).
     case probe([ProbeSample])
+    /// A progress report for Superroute (N47): its body, as the router posts it (`sendProgress`). Only while guiding a
+    /// route of Superroute's driver endpoint.
+    case report(JSONValue)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
 }
@@ -543,6 +632,7 @@ extension NavEvent: Decodable {
             self = .needMatch(NeedMatch(id: try c.decode(UInt64.self, forKey: .id),
                                         body: (try? c.decodeIfPresent(JSONValue.self, forKey: .body)) ?? .object([:])))
         case "probe": self = .probe((try? c.decodeIfPresent([ProbeSample].self, forKey: .samples)) ?? [])
+        case "report": self = .report(try c.decode(JSONValue.self, forKey: .body))
         default: self = .unknown(type)
         }
     }
@@ -564,10 +654,48 @@ extension NavEvent: Decodable {
     }
 }
 
-/// A route request failed or its answer could not be read.
+/// Why a route (or free-drive) request failed, or an answer could not be read: the router throws it, the controller
+/// keeps the last one of a route request (`NavController.lastRouteError`) and `NavController.start` throws one for a
+/// first route that failed.
 public struct NavRouteError: Error, Equatable, CustomStringConvertible {
+    /// The HTTP status of the answer; nil when no answer came (`connection`) or the failure was not an HTTP answer.
     public var status: Int?
+    /// What to show or log: the server's message when it gave one, else `HTTP <status>` or the failure's own text.
     public var message: String
-    public init(_ message: String, status: Int? = nil) { self.message = message; self.status = status }
+    /// The server's own message (Superroute's `message`, the Open Platform's `error.message`); nil when it gave none.
+    public var serverMessage: String?
+    /// No answer came: no network, the host not reached, the request timed out.
+    public var connection: Bool
+    /// What was caught: the router's own error behind the error `NavController.start` throws, or the error of the
+    /// HTTP client behind a `connection` failure. Not compared by `==`.
+    public var cause: Error?
+
+    public init(_ message: String, status: Int? = nil, serverMessage: String? = nil, connection: Bool = false, cause: Error? = nil) {
+        self.message = message; self.status = status; self.serverMessage = serverMessage; self.connection = connection; self.cause = cause
+    }
+
+    /// `error` as a route error: itself when it is one; a failure of the network (`URLError`: no connection, the host
+    /// not found or not reached, the connection lost, a timeout) as a `connection` failure; anything else with its text.
+    public static func of(_ error: Error) -> NavRouteError {
+        if let e = error as? NavRouteError { return e }
+        return NavRouteError(error.localizedDescription, connection: isConnection(error), cause: error)
+    }
+
+    /// The `URLError` codes that mean no answer came.
+    static let connectionCodes: Set<URLError.Code> = [
+        .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet,
+        .internationalRoamingOff, .callIsActive, .dataNotAllowed, .secureConnectionFailed,
+    ]
+
+    static func isConnection(_ error: Error) -> Bool {
+        if let u = error as? URLError { return connectionCodes.contains(u.code) }
+        let n = error as NSError
+        return n.domain == NSURLErrorDomain && connectionCodes.contains(URLError.Code(rawValue: n.code))
+    }
+
+    public static func == (a: NavRouteError, b: NavRouteError) -> Bool {
+        a.status == b.status && a.message == b.message && a.serverMessage == b.serverMessage && a.connection == b.connection
+    }
+
     public var description: String { "NavRouteError(\(status.map(String.init) ?? "nil"), \(message))" }
 }

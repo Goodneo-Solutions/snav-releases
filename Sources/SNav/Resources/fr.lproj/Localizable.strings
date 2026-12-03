@@ -9,8 +9,9 @@
 "snav.faster_route" = "Itinéraire plus rapide disponible : %@ de moins";
 "snav.take" = "Le prendre";
 "snav.keep" = "Garder cet itinéraire";
-"snav.mute" = "Couper la voix";
-"snav.unmute" = "Activer la voix";
+"snav.mute" = "Couper le son";
+"snav.unmute" = "Rétablir le son";
+"snav.exit" = "Fermer";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Bientôt : %@";
 "snav.arrived_at" = "Arrivé : %@";

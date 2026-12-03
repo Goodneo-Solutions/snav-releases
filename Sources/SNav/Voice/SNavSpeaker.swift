@@ -3,15 +3,25 @@ import Combine
 import Foundation
 
 /// Speaks a `NavController`'s announcements (DESIGN N6) in the route's language with the system's text-to-speech and
-/// the clearest voice for it (`SNavVoices`); a newer text cuts off one still being spoken. `muted` stops it. On iOS
-/// other audio is lowered while a text is spoken (the app needs the `audio` background mode to speak with the screen
-/// off, N12).
+/// the clearest voice for it (`SNavVoices`); a newer text cuts off one still being spoken. `muted` stops it and may
+/// change at any time.
+///
+/// On iOS, with `audioSession` on (the default), the speaker sets the app's audio session for each line
+/// (`SNavAudioSessionRule`): the playback category (speech goes on with the ring switch on silent, with the screen
+/// locked and with another app in front — the app needs the `audio` background mode for the last two, N12), other
+/// audio lowered while a line is spoken, and the session given back when the last line ended or was cut off, so music
+/// returns to its volume. With `audioSession` off the session is left as the app set it (an app that plays audio of
+/// its own and manages its session). macOS has no audio session.
 @MainActor
 public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     public let nav: NavController
+    /// Nothing is spoken while muted. Muting also stops the line being spoken and drops what is queued.
     public var muted = false {
-        didSet { if muted { synthesizer.stopSpeaking(at: .immediate) } }
+        didSet { if muted, !oldValue { synthesizer.stopSpeaking(at: .immediate) } }
     }
+    /// iOS: sNav sets the audio session for each line and gives it back after (see the class).
+    public let audioSession: Bool
+    private var session: SNavAudioSessionRule
     /// Speech rate (AVSpeechUtterance's), the system's default when nil.
     public var rate: Float?
     /// Speak "Return to the route" (sNav's own line, in the route's language, after the text being spoken) when the
@@ -26,13 +36,18 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private var choosing: Set<String> = []
     private var bag = Set<AnyCancellable>()
 
-    public init(nav: NavController) {
+    /// `audioSession` false: the audio session is the app's, sNav never sets, activates or gives it back.
+    public init(nav: NavController, audioSession: Bool = true) {
         self.nav = nav
+        self.audioSession = audioSession
+        session = SNavAudioSessionRule(enabled: audioSession)
         super.init()
         synthesizer.delegate = self
     }
 
     public func attach() {
+        // A second attach (the view's voice turned on again) never speaks twice.
+        bag.removeAll()
         nav.onAnnouncement.sink { [weak self] a in self?.say(a.text) }.store(in: &bag)
         nav.onRoute.sink { [weak self] r in self?.prepare(r.language) }.store(in: &bag)
         nav.onReturnToRoute.sink { [weak self] _ in
@@ -57,7 +72,7 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     public func detach() {
         bag.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
-        deactivateAudio()
+        lineEnded(stillSpeaking: false)
     }
 
     /// Speaks `text` in the route's language: now, cutting off a text still being spoken, or with `interrupt` false
@@ -79,11 +94,57 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         u.voice = voice
         if let rate { u.rate = rate }
         if interrupt, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
-        activateAudio()
+        if session.lineStarts() { SNavAudioSessionRule.activate() }
         synthesizer.speak(u)
     }
 
-    private func activateAudio() {
+    /// A line ended or was cut off: the session is given back once nothing more is being spoken or queued.
+    private func lineEnded(stillSpeaking: Bool) {
+        if session.lineEnded(stillSpeaking: stillSpeaking) { SNavAudioSessionRule.deactivate() }
+    }
+
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.lineEnded(stillSpeaking: self.synthesizer.isSpeaking) }
+    }
+
+    /// A line cut off (muted, a newer instruction, `detach`): as one that ended — up to 0.2.6 a line cut off by
+    /// `muted` left the other audio lowered until the next line ended.
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.lineEnded(stillSpeaking: self.synthesizer.isSpeaking) }
+    }
+}
+
+/// What the speaker does with the app's audio session (iOS), decided without the session so it can be checked: which
+/// session it asks for, when it activates it and when it gives it back.
+struct SNavAudioSessionRule: Equatable {
+    /// False (`SNavSpeaker(audioSession: false)`): the session is the app's; nothing is ever set, activated or given
+    /// back.
+    let enabled: Bool
+    /// The session is held for a line being spoken.
+    private(set) var active = false
+
+    init(enabled: Bool) { self.enabled = enabled }
+
+    /// A line is about to be spoken: true when the session is to be set and activated (each line; setting it again
+    /// is cheap and takes it back after another part of the app changed it).
+    mutating func lineStarts() -> Bool {
+        guard enabled else { return false }
+        active = true
+        return true
+    }
+
+    /// A line ended or was cut off; `stillSpeaking`: another one is being spoken or queued. True when the session is
+    /// to be given back: only one sNav activated, and only after the last line.
+    mutating func lineEnded(stillSpeaking: Bool) -> Bool {
+        guard enabled, active, !stillSpeaking else { return false }
+        active = false
+        return true
+    }
+
+    /// The session asked for: playback (heard with the ring switch on silent and, with the app's `audio` background
+    /// mode, with the screen locked), the mode of spoken prompts, other audio lowered while a line is spoken and
+    /// spoken audio of other apps (a podcast, an audio book) paused instead of talked over.
+    static func activate() {
         #if os(iOS)
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
@@ -91,13 +152,10 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         #endif
     }
 
-    private func deactivateAudio() {
+    /// Given back with the others told, so they return to their volume or resume.
+    static func deactivate() {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
-    }
-
-    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in if !self.synthesizer.isSpeaking { self.deactivateAudio() } }
     }
 }

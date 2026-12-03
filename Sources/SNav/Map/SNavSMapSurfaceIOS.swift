@@ -49,6 +49,8 @@ public final class SNavSMapSurface: SNavMapSurface {
 
     public func setTrackingZoom(_ zoom: Double, seconds: Double) async { map.setTrackingCamera(zoom: zoom, duration: seconds) }
 
+    public func setMaxFps(_ fps: Int?) async { map.setMaxFps(fps) }
+
     private var markerLayers = Set<String>()
 
     /// sMap's custom markers (G1), one view per stop kept by its id and made again when its properties change.

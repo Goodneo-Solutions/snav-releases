@@ -222,6 +222,68 @@ struct SNavAlternativeChips: View {
     }
 }
 
+/// A round control of the guidance view over the map (the voice button, the close control): a white disc 44 points
+/// across with a shadow, an SF Symbol in it, `label` its name for VoiceOver.
+public struct SNavRoundButton: View {
+    public let symbol: String
+    public let label: String
+    public var color: Color
+    public let action: () -> Void
+
+    public init(symbol: String, label: String, color: Color = Color(red: 0x1F / 255, green: 0x29 / 255, blue: 0x37 / 255), action: @escaping () -> Void) {
+        self.symbol = symbol; self.label = label; self.color = color; self.action = action
+    }
+
+    public static let size: CGFloat = 44
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(color)
+                .frame(width: Self.size, height: Self.size)
+                .background(Circle().fill(Color.white))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .shadow(color: Color.black.opacity(0.2), radius: 3, x: 0, y: 2)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The voice button: a speaker with its waves while the voice is on, crossed out while it is muted. A tap asks for the
+/// other (`onChanged` gets the new `muted`); its name is what the tap does (`SNavTexts.mute` / `SNavTexts.unmute`).
+public struct SNavVoiceButton: View {
+    public let muted: Bool
+    public let texts: SNavTexts
+    public let onChanged: (Bool) -> Void
+
+    public init(muted: Bool, texts: SNavTexts = SNavTexts(), onChanged: @escaping (_ muted: Bool) -> Void) {
+        self.muted = muted; self.texts = texts; self.onChanged = onChanged
+    }
+
+    /// The button's symbol and name for `muted`.
+    public static func symbol(muted: Bool) -> String { muted ? "speaker.slash.fill" : "speaker.wave.2.fill" }
+    public static func label(muted: Bool, texts: SNavTexts) -> String { muted ? texts.unmute : texts.mute }
+
+    public var body: some View {
+        SNavRoundButton(symbol: Self.symbol(muted: muted), label: Self.label(muted: muted, texts: texts),
+                        color: muted ? Color(red: 0x9C / 255, green: 0xA3 / 255, blue: 0xAF / 255) : Color(red: 0x1F / 255, green: 0x29 / 255, blue: 0x37 / 255)) {
+            onChanged(!muted)
+        }
+    }
+}
+
+/// The close control of the guidance view: a cross; its name is `SNavTexts.exit`.
+public struct SNavExitButton: View {
+    public let texts: SNavTexts
+    public let action: () -> Void
+
+    public init(texts: SNavTexts = SNavTexts(), action: @escaping () -> Void) { self.texts = texts; self.action = action }
+
+    public var body: some View { SNavRoundButton(symbol: "xmark", label: texts.exit, action: action) }
+}
+
 /// A short chime when the speeding starts (DESIGN N32, `speedingChime`, off by default).
 enum SNavChime {
     static func play() {

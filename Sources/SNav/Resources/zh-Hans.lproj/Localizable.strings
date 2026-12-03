@@ -9,8 +9,9 @@
 "snav.faster_route" = "有更快的路线：节省 %@";
 "snav.take" = "采用";
 "snav.keep" = "保持当前路线";
-"snav.mute" = "关闭语音";
-"snav.unmute" = "开启语音";
+"snav.mute" = "静音";
+"snav.unmute" = "取消静音";
+"snav.exit" = "关闭";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "即将到达%@";
 "snav.arrived_at" = "已到达：%@";

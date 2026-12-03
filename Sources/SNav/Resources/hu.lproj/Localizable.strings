@@ -9,8 +9,9 @@
 "snav.faster_route" = "Gyorsabb útvonal érhető el: %@ megtakarítás";
 "snav.take" = "Elfogadás";
 "snav.keep" = "Jelenlegi útvonal megtartása";
-"snav.mute" = "Hang némítása";
-"snav.unmute" = "Hang bekapcsolása";
+"snav.mute" = "Némítás";
+"snav.unmute" = "Némítás feloldása";
+"snav.exit" = "Bezárás";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Közeledik: %@";
 "snav.arrived_at" = "Megérkezett: %@";

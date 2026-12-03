@@ -4,7 +4,9 @@ import Foundation
 /// Draws a `NavController`'s guidance on an sMap map (DESIGN N10), only through sMap's public calls:
 /// - the run: the current leg (travelled grey as the mark moves, M137) and the legs after it, lighter; the stops;
 /// - the snapped position pushed as an external source (M128, M129), the map following the course (M133);
-/// - the next maneuver's arrow (M141); the camera closer before a turn (M138).
+/// - the next maneuver's arrow (M141); the camera closer before a turn (M138);
+/// - while the progress is calm (N49, `NavOptions.power` saving) the place is pushed every second time only and the
+///   map draws at most `calmFps` frames a second.
 ///
 /// Map calls are made one after another; while one is drawing, only the newest progress waits.
 @MainActor
@@ -50,6 +52,22 @@ public final class SNavMapBinding {
 
     private var drawnAlternatives: [AlternativeRoute] = []
 
+    private var calmSeen = 0
+    private var calmApplied = false
+
+    /// Whether the place of a progress is pushed to the map, given how many calm ones came before it in a row (N49):
+    /// every one normally, every second one while calm (the first calm one is pushed).
+    public nonisolated static func pushesPlace(calm: Bool, calmBefore: Int) -> Bool { !calm || calmBefore % 2 == 0 }
+
+    /// The map's frame rate while the progress is calm (N49), frames a second.
+    public static let calmFps = 10
+
+    /// The map's own part of calm (N49): `calmFps` frames a second while `calm`, no cap otherwise (sMap 1.6.20
+    /// `setMaxFps`); called each time calm changes and with false at `detach`.
+    private func applyCalm(_ calm: Bool) async {
+        await surface.setMaxFps(calm ? Self.calmFps : nil)
+    }
+
     private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear }
 
     public init(surface: SNavMapSurface, nav: NavController) {
@@ -78,6 +96,11 @@ public final class SNavMapBinding {
         attached = false
         bag.removeAll()
         queue.removeAll()
+        if calmApplied {
+            calmApplied = false
+            await applyCalm(false)
+        }
+        calmSeen = 0
         for id in Self.layers { await surface.removeLayer(id) }
         drawnRoute = nil
         drawnLeg = -1
@@ -192,8 +215,16 @@ public final class SNavMapBinding {
 
     private func onProgress(_ p: NavProgress) async throws {
         if p.leg != drawnLeg { try await redraw() }
+        if p.calm != calmApplied {
+            calmApplied = p.calm
+            await applyCalm(p.calm)
+        }
         let s = p.snapped
-        try await surface.pushLocation(lat: s.point.lat, lng: s.point.lng, course: s.bearing, timeMs: Int64(Date().timeIntervalSince1970 * 1000))
+        let push = Self.pushesPlace(calm: p.calm, calmBefore: calmSeen)
+        calmSeen = p.calm ? calmSeen + 1 : 0
+        if push {
+            try await surface.pushLocation(lat: s.point.lat, lng: s.point.lng, course: s.bearing, timeMs: Int64(Date().timeIntervalSince1970 * 1000))
+        }
         guard let r = nav.route else { return }
         let next = SNavMapPlan.nextManeuver(r, p)
         if let a = SNavMapPlan.arrow(r, p) {

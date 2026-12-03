@@ -14,9 +14,13 @@ final class SNavViewModel: ObservableObject {
     var binding: SNavMapBinding?
     var speaker: SNavSpeaker?
     var bag = Set<AnyCancellable>()
-    @Published var muted = false {
-        didSet { speaker?.muted = muted }
-    }
+    /// The voice on or off (the view's `voice`, then the driver's taps on the voice button).
+    @Published private(set) var voiceOn = true
+    /// iOS: the view's speaker sets the audio session (`SNavSpeaker.audioSession`).
+    var audioSession = true
+    /// The run ended (the state `arrived`): once per run, until a new one loads.
+    @Published private(set) var runEnd = SNavRunEnd(state: .idle)
+    private weak var nav: NavController?
     /// The stop left unfinished the prompt asks about (N26), nil while there is none; one prompt for its place.
     @Published var leftPrompt: StopLeftUnfinished?
     /// Every stop of that place still awaiting the app when the prompt came (the prompt's choices act on each).
@@ -47,20 +51,25 @@ final class SNavViewModel: ObservableObject {
     }
 
     func appear(nav: NavController, voice: Bool, positions: AnyPublisher<NavFix, Never>?, onArrive: ((NavStop) -> Void)?,
-                continuous: SNavContinuousOptions = SNavContinuousOptions()) {
+                continuous: SNavContinuousOptions = SNavContinuousOptions(), onRunEnded: (() -> Void)? = nil) {
         guard bag.isEmpty else { return }
+        self.nav = nav
+        // A view built on a controller already arrived shows the end of the run without telling it again.
+        runEnd = SNavRunEnd(state: nav.state)
+        nav.onState.sink { [weak self] s in
+            guard let self else { return }
+            var r = self.runEnd
+            let ends = r.turns(s)
+            if r != self.runEnd { self.runEnd = r }
+            if ends { onRunEnded?() }
+        }.store(in: &bag)
         positions?.receive(on: DispatchQueue.main).sink { [weak nav] f in nav?.update(f) }.store(in: &bag)
         nav.onArrive.sink { onArrive?($0) }.store(in: &bag)
         nav.onAnnouncement.sink { [weak self] a in
             if a.kind == .alert { self?.alerted = SNavManeuverRef(leg: a.leg, maneuver: a.maneuver) }
         }.store(in: &bag)
         nav.onSpeeding.sink { [weak self] _ in if self?.chime == true { SNavChime.play() } }.store(in: &bag)
-        if voice, speaker == nil {
-            let s = SNavSpeaker(nav: nav)
-            s.muted = muted
-            s.attach()
-            speaker = s
-        }
+        setVoice(voice)
         guard nav.options.continuous else { return }
         // Continuous mode (N24–N27): the spoken lines and the left-unfinished prompt.
         nav.onApproach.sink { [weak self, weak nav] a in
@@ -107,6 +116,18 @@ final class SNavViewModel: ObservableObject {
         nav.onArrive.sink { [weak self] s in if self?.leftPlace.contains(where: { $0.id == s.id }) == true { self?.closePrompt() } }.store(in: &bag)
     }
 
+    /// The voice on or off from now on: the speaker is made the first time it is on, muted (what it was saying cut
+    /// off) while it is off.
+    func setVoice(_ on: Bool) {
+        if on != voiceOn { voiceOn = on }
+        if on, speaker == nil, let nav {
+            let s = SNavSpeaker(nav: nav, audioSession: audioSession)
+            s.attach()
+            speaker = s
+        }
+        speaker?.muted = !on
+    }
+
     /// The speeding chime (DESIGN N32), off by default.
     var chime = false
 
@@ -149,6 +170,7 @@ final class SNavViewModel: ObservableObject {
         corridor = nil
         speaker?.detach()
         speaker = nil
+        nav = nil
         if let b = binding { Task { await b.detach() } }
         binding = nil
     }
@@ -161,6 +183,12 @@ final class SNavViewModel: ObservableObject {
 ///
 /// What arrival means is the app's: `onArrive` gets the stop (with its orders) and guidance goes on to the next.
 ///
+/// The controls over the map, on the right above the bottom area: the voice button (mute / unmute, `voiceButton`) and,
+/// with `onExit`, a close control. The end of the run: `onRunEnded` once the last stop is finished, and a panel at the
+/// bottom in place of the card (`runEndedSlot`'s view; without one and with `onExit`, "End of the run" and "Close").
+/// The map keeps the room of the bottom area and of the arrival panel free under the vehicle, measured as they are
+/// laid out (`bottomInset` sets one figure instead).
+///
 /// In continuous mode (`NavOptions.continuous`, DESIGN N23–N27) the view also shows an approach card under the banner
 /// and, at each stop, an arrival panel with the app's own content (`approachSlot`, `arrivalSlot`), asks what to do when
 /// the driver leaves a stop unfinished, and speaks those moments (`continuous(_:)`); the map, the vehicle, the banner
@@ -169,7 +197,9 @@ public struct SNavView: View {
     @ObservedObject public var nav: NavController
     public let mapOptions: SMapOptions
     public let texts: SNavTexts
-    public let voice: Bool
+    /// The voice on (the default) or off. It may change while the view is shown (`voice(_:)`, or the app's own state
+    /// given to `init`): the view follows it, as it follows a tap on its voice button (`onVoiceChanged`).
+    public private(set) var voice: Bool
     public let positions: AnyPublisher<NavFix, Never>?
     public let onArrive: ((NavStop) -> Void)?
     private let bottom: ((NavProgress?) -> AnyView)?
@@ -177,15 +207,27 @@ public struct SNavView: View {
     private var approachContent: ((StopApproach) -> AnyView)?
     private var arrivalContent: ((NavStop) -> AnyView)?
     private var appBottomInset: CGFloat?
+    private var fixedBottomInset: CGFloat?
+    private var showsVoiceButton = true
+    private var voiceChanged: ((Bool) -> Void)?
+    private var setsAudioSession = true
+    private var exit: (() -> Void)?
+    private var runEnded: (() -> Void)?
+    private var runEndedContent: ((SNavRunEnded) -> AnyView)?
     private var chime = false
     private var corridor = false
     private var corridorChanged: ((SNavCorridorState) -> Void)?
     @StateObject private var model = SNavViewModel()
     @State private var approachFolded = false
     @State private var detent: SNavPanelDetent = .half
+    /// The bottom area's height as it was last laid out (the card, the app's own, the end-of-run panel); nil before
+    /// the first layout.
+    @State private var bottomHeight: CGFloat?
 
-    /// Room the bottom card takes: the map keeps the position in the middle of what is left.
+    /// Room kept for the bottom area until it is measured: the map keeps the position in the middle of what is left.
     static let cardInset = 140.0
+    /// The bottom area's distance from the view's bottom edge (the padding around the guidance's column).
+    static let bottomPadding = 8.0
 
     public init(nav: NavController, mapOptions: SMapOptions, texts: SNavTexts = SNavTexts(), voice: Bool = true,
                 positions: AnyPublisher<NavFix, Never>? = nil, onArrive: ((NavStop) -> Void)? = nil) {
@@ -238,7 +280,88 @@ public struct SNavView: View {
         return v
     }
 
+    // MARK: the voice, leaving, the end of the run, the room at the bottom
+
+    /// The voice on or off from now on (as `init`'s `voice`): for a view kept in a hosting controller
+    /// (`controller.rootView = controller.rootView.voice(false)`).
+    public func voice(_ on: Bool) -> SNavView {
+        var v = self
+        v.voice = on
+        return v
+    }
+
+    /// The mute / unmute button over the map, on the right above the bottom area; on by default. Off for an app with
+    /// a voice control of its own (which passes `voice`).
+    public func voiceButton(_ shown: Bool = true) -> SNavView {
+        var v = self
+        v.showsVoiceButton = shown
+        return v
+    }
+
+    /// The driver turned the voice off or on with the view's button (the new `voice`): for the app to keep. Taps
+    /// only, never a change of `voice` by the app.
+    public func onVoiceChanged(_ handler: @escaping (_ voiceOn: Bool) -> Void) -> SNavView {
+        var v = self
+        v.voiceChanged = handler
+        return v
+    }
+
+    /// iOS: the view's voice sets the app's audio session for spoken guidance (`SNavSpeaker.audioSession`, on by
+    /// default); off for an app that manages its own. Read when the view appears.
+    public func audioSession(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.setsAudioSession = on
+        return v
+    }
+
+    /// The room the map keeps free at the bottom as one fixed figure (points); nil (the default): the measured height
+    /// of the bottom area and of the open arrival panel, at most 60 % of the view (`mapRoom`).
+    public func bottomInset(_ points: CGFloat?) -> SNavView {
+        var v = self
+        v.fixedBottomInset = points
+        return v
+    }
+
+    /// Given, the view shows a close control (a round button with a cross over the map, above the voice button, and
+    /// "Close" on the default end-of-run panel): a tap calls it. Leaving is the app's (stop the controller, dismiss
+    /// the screen).
+    public func onExit(_ handler: (() -> Void)?) -> SNavView {
+        var v = self
+        v.exit = handler
+        return v
+    }
+
+    /// Called once per run when it ended: the last stop finished and the state `arrived`. Not for a view shown on a
+    /// controller already arrived; told again after a new run. Read when the view appears.
+    public func onRunEnded(_ handler: (() -> Void)?) -> SNavView {
+        var v = self
+        v.runEnded = handler
+        return v
+    }
+
+    /// The app's panel at the end of the run, at the bottom in place of the card, as the approach and arrival slots
+    /// hold the app's views (N27). Without one the default panel ("End of the run" with "Close") shows only when
+    /// `onExit` is given; with neither nothing shows.
+    public func runEndedSlot<Content: View>(@ViewBuilder _ content: @escaping (SNavRunEnded) -> Content) -> SNavView {
+        var v = self
+        v.runEndedContent = { AnyView(content($0)) }
+        return v
+    }
+
+    /// The room the map keeps free at the bottom for a bottom area `bottom` high and an arrival panel `sheet` high in
+    /// a view `viewHeight` high: the larger of the two, at most 60 % of the view (a panel over the whole screen hides
+    /// the map anyway; the vehicle stays where it shows again once the panel folds).
+    public static func mapRoom(bottom: CGFloat, sheet: CGFloat, viewHeight: CGFloat) -> CGFloat {
+        let most = viewHeight > 0 ? viewHeight * 0.6 : .infinity
+        return min(max(bottom, sheet, 0), most)
+    }
+
     #if os(iOS)
+    /// `runEndedSlot` with a UIKit view.
+    public func runEndedSlotUIView(_ uiView: @escaping (SNavRunEnded) -> UIView) -> SNavView {
+        runEndedSlot { r in SNavHostedView { uiView(r) } }
+    }
+
     /// `approachSlot` with a UIKit view (made once per approach).
     public func approachSlotUIView(_ uiView: @escaping (StopApproach) -> UIView) -> SNavView {
         approachSlot { a in SNavHostedView { uiView(a) } }
@@ -249,6 +372,11 @@ public struct SNavView: View {
         arrivalSlot { s in SNavHostedView { uiView(s) } }
     }
     #elseif os(macOS)
+    /// `runEndedSlot` with an AppKit view.
+    public func runEndedSlotNSView(_ nsView: @escaping (SNavRunEnded) -> NSView) -> SNavView {
+        runEndedSlot { r in SNavHostedView { nsView(r) } }
+    }
+
     /// `approachSlot` with an AppKit view.
     public func approachSlotNSView(_ nsView: @escaping (StopApproach) -> NSView) -> SNavView {
         approachSlot { a in SNavHostedView { nsView(a) } }
@@ -294,6 +422,14 @@ public struct SNavView: View {
     /// The app's room at the bottom (`mapBottomInset`).
     var appBottomInsetValue: CGFloat? { appBottomInset }
 
+    /// The fixed room at the bottom (`bottomInset`), the switches and the callbacks, as they were set.
+    var fixedBottomInsetValue: CGFloat? { fixedBottomInset }
+    var voiceButtonShown: Bool { showsVoiceButton }
+    var exitHandler: (() -> Void)? { exit }
+
+    /// The end-of-run panel shows: the run ended, and the app gave its panel or a way to leave.
+    var showsRunEnded: Bool { model.runEnd.ended && nav.state == .arrived && (runEndedContent != nil || exit != nil) }
+
     private var continuousOn: Bool { nav.options.continuous }
 
     private var showsArrival: Bool { continuousOn && continuousOptions.showArrival && !nav.awaiting.isEmpty }
@@ -330,7 +466,7 @@ public struct SNavView: View {
     public var body: some View {
         GeometryReader { geo in
             let side = SNavPanelMath.side(continuousOptions.arrivalPlacement, size: geo.size)
-            let inset = mapInset(size: geo.size, side: side)
+            let inset = mapInset(size: geo.size, side: side, bottom: bottomHeight, safeBottom: geo.safeAreaInsets.bottom)
             let g = guidance
             ZStack(alignment: .bottom) {
                 map.ignoresSafeArea()
@@ -355,11 +491,24 @@ public struct SNavView: View {
                     }
                     if let f = nav.offeredFaster { fasterView(f) }
                     Spacer()
-                    if let limit = g.speedLimit { HStack { SNavSpeedBadge(limit: limit, texts: texts); Spacer() } }
-                    if (!showsArrival || side) && !g.freeDrive {
-                        if let bottom { bottom(nav.progress) } else { card }
+                    // The limit badge and the controls, above the bottom area whatever its height (under the arrival
+                    // panel when it is open over them).
+                    if g.speedLimit != nil || showsVoiceButton || exit != nil {
+                        HStack(alignment: .bottom) {
+                            if let limit = g.speedLimit { SNavSpeedBadge(limit: limit, texts: texts) }
+                            Spacer()
+                            controls
+                        }
                     }
+                    // The bottom area, measured as it is laid out: the map keeps its room free under the vehicle.
+                    VStack(spacing: 0) {
+                        if (!showsArrival || side) && !g.freeDrive {
+                            if showsRunEnded { runEndedPanel } else if let bottom { bottom(nav.progress) } else { card }
+                        }
+                    }
+                    .background(GeometryReader { b in Color.clear.preference(key: SNavBottomHeightKey.self, value: b.size.height) })
                 }
+                .onPreferenceChange(SNavBottomHeightKey.self) { bottomHeight = $0 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .padding(.trailing, showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0)
@@ -379,8 +528,13 @@ public struct SNavView: View {
         }
         .onAppear {
             model.chime = chime
-            model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions)
+            model.audioSession = setsAudioSession
+            model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
             keepCorridor()
+        }
+        .onChange(of: voice) { on in
+            // The app's own switch: followed unless the view is there already (a tap the app kept and gave back).
+            if on != model.voiceOn { model.setVoice(on) }
         }
         .onReceive(nav.$route) { _ in keepCorridor() }
         .onDisappear { model.disappear() }
@@ -399,15 +553,66 @@ public struct SNavView: View {
         }
     }
 
-    /// The room the map keeps the vehicle above: the bottom card's, the arrival panel's at rest while it shows at the
-    /// bottom, or the app's (`mapBottomInset`), the largest; never more than leaves 120 points of map.
-    func mapInset(size: CGSize, side: Bool) -> Double {
-        var own = Self.cardInset
+    /// The room the map keeps the vehicle above. With `bottomInset`: that figure. Else the larger of the view's own —
+    /// the bottom area as it was measured (`bottom`, nil before the first layout: the card's usual room; with the
+    /// padding and the safe area under it), or the arrival panel's height at rest while it shows at the bottom; at
+    /// most 60 % of the view (`mapRoom`), none in free drive — and the app's (`mapBottomInset`). Never more than
+    /// leaves 120 points of map.
+    func mapInset(size: CGSize, side: Bool, bottom: CGFloat? = nil, safeBottom: CGFloat = 0) -> Double {
+        let most = Double(size.height) - 120
+        if let fixed = fixedBottomInset { return max(0, min(Double(fixed), most)) }
+        var area = Self.cardInset
+        if let bottom { area = bottom > 0 ? Double(bottom) + Self.bottomPadding + Double(safeBottom) : 0 }
+        var sheet = 0.0
         if showsArrival && !side {
-            own = Double(SNavPanelMath.restHeight(detent, height: continuousOptions.arrivalHeight, in: size.height))
+            // The panel shows in place of the bottom area.
+            area = 0
+            sheet = Double(SNavPanelMath.restHeight(detent, height: continuousOptions.arrivalHeight, in: size.height))
         }
+        if nav.state == .freeDrive { area = 0 }
+        let own = Double(Self.mapRoom(bottom: CGFloat(area), sheet: CGFloat(sheet), viewHeight: size.height))
         let want = max(own, Double(appBottomInset ?? 0))
-        return max(0, min(want, Double(size.height) - 120))
+        return max(0, min(want, most))
+    }
+
+    /// The controls over the map, on the right above the bottom area: the close control (with `onExit`) above the
+    /// voice button.
+    @ViewBuilder private var controls: some View {
+        VStack(spacing: 10) {
+            if let exit { SNavExitButton(texts: texts, action: exit) }
+            if showsVoiceButton {
+                SNavVoiceButton(muted: !model.voiceOn, texts: texts) { muted in
+                    model.setVoice(!muted)
+                    voiceChanged?(!muted)
+                }
+            }
+        }
+    }
+
+    /// The end of the run: the app's panel, or "End of the run" with "Close".
+    private var runEndedPanel: some View {
+        Group {
+            if let runEndedContent {
+                runEndedContent(SNavRunEnded(nav: nav, stops: nav.stopStatuses, exit: exit))
+            } else {
+                HStack(spacing: 12) {
+                    Text(texts.end).font(.system(size: 16, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+                    if let exit {
+                        Button(texts.exit, action: exit)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0x25 / 255, green: 0x63 / 255, blue: 0xEB / 255)))
+                            .foregroundColor(.white)
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .foregroundColor(.black)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .shadow(radius: 8)
     }
 
     /// The distance left to the approached stop: the progress's when it is the next stop, else the approach's own.
@@ -534,16 +739,6 @@ public struct SNavView: View {
                     }
                     Text(texts.stopsLeft(stops.filter { !$0.isEnd }.count))
                 }
-                if voice {
-                    Button {
-                        model.muted.toggle()
-                    } label: {
-                        Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.system(size: 20))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(model.muted ? texts.unmute : texts.mute)
-                }
             }
             .foregroundColor(.black)
             .padding(.horizontal, 16)
@@ -552,6 +747,35 @@ public struct SNavView: View {
             .shadow(radius: 8)
         }
     }
+}
+
+/// The end of a run for the app's panel (`SNavView.runEndedSlot`): the controller, every stop with its state and the
+/// view's `onExit` (nil when the app gave none).
+public struct SNavRunEnded {
+    public let nav: NavController
+    public let stops: [StopStatus]
+    public let exit: (() -> Void)?
+}
+
+/// Whether the run ended, followed over the controller's states: once per run when the state turns `arrived`, again
+/// after a new run; a view built on a controller already arrived is ended without being told.
+struct SNavRunEnd: Equatable {
+    private(set) var ended: Bool
+
+    init(state: NavState) { ended = state == .arrived }
+
+    /// The state turned `state`: true when this ends the run (`onRunEnded` is called).
+    mutating func turns(_ state: NavState) -> Bool {
+        let ends = state == .arrived && !ended
+        if state == .arrived { ended = true } else if state != .failed { ended = false }
+        return ends
+    }
+}
+
+/// The bottom area's height as it is laid out.
+struct SNavBottomHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat? { nil }
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }
 
 #if os(iOS)
@@ -572,6 +796,18 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.mapBottomInset(newValue) }
     }
 
+    /// The voice on or off (`SNavView.voice`); it may change while the view is shown.
+    public var voice: Bool {
+        get { rootView.voice }
+        set { rootView = rootView.voice(newValue) }
+    }
+
+    /// The room the map keeps free at the bottom as one fixed figure (`SNavView.bottomInset`); nil: measured.
+    public var bottomInset: CGFloat? {
+        get { rootView.fixedBottomInsetValue }
+        set { rootView = rootView.bottomInset(newValue) }
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
@@ -590,6 +826,18 @@ public final class SNavNSView: NSHostingView<SNavView> {
     public var mapBottomInset: CGFloat? {
         get { rootView.appBottomInsetValue }
         set { rootView = rootView.mapBottomInset(newValue) }
+    }
+
+    /// The voice on or off (`SNavView.voice`); it may change while the view is shown.
+    public var voice: Bool {
+        get { rootView.voice }
+        set { rootView = rootView.voice(newValue) }
+    }
+
+    /// The room the map keeps free at the bottom as one fixed figure (`SNavView.bottomInset`); nil: measured.
+    public var bottomInset: CGFloat? {
+        get { rootView.fixedBottomInsetValue }
+        set { rootView = rootView.bottomInset(newValue) }
     }
 
     @available(*, unavailable)
@@ -613,6 +861,18 @@ public final class SNavViewController: NSHostingController<SNavView> {
     public var mapBottomInset: CGFloat? {
         get { rootView.appBottomInsetValue }
         set { rootView = rootView.mapBottomInset(newValue) }
+    }
+
+    /// The voice on or off (`SNavView.voice`); it may change while the view is shown.
+    public var voice: Bool {
+        get { rootView.voice }
+        set { rootView = rootView.voice(newValue) }
+    }
+
+    /// The room the map keeps free at the bottom as one fixed figure (`SNavView.bottomInset`); nil: measured.
+    public var bottomInset: CGFloat? {
+        get { rootView.fixedBottomInsetValue }
+        set { rootView = rootView.bottomInset(newValue) }
     }
 
     @available(*, unavailable)

@@ -10,14 +10,21 @@ public protocol NavRouter: AnyObject {
     /// Anonymous speed probes (DESIGN N43): posts the samples to the probes endpoint, fire and forget. Returns
     /// the answer's `probes` (false: the server takes none, stop sending), nil when it did not say or nothing was sent.
     func sendProbes(_ samples: [ProbeSample]) async throws -> Bool?
+    /// Progress reports (DESIGN N47): takes the report the core gives while guiding a Superroute route, fire and
+    /// forget. Returns false when the server takes none for this route (HTTP 404: no such endpoint or feature; or an
+    /// answer `progress: false`) — the controller then stops the reports until the next start; nil otherwise
+    /// (accepted, a failure, or a router that sends none: the next report is still given).
+    func sendProgress(_ body: JSONValue) async throws -> Bool?
 }
 
 public extension NavRouter {
+    func sendProgress(_ body: JSONValue) async throws -> Bool? { nil }
     func fetchMatch(_ need: NeedMatch) async throws -> Data { throw NavRouteError("sNav: this router has no free drive") }
     func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? { nil }
 }
 
-/// Posts JSON and reads the answer as the routers do: the body of a 200, else the first of Superroute's `message`s.
+/// Posts JSON and reads the answer as the routers do: the body of a 200, else a `NavRouteError` with the status and
+/// the server's own message (`serverMessage`).
 enum NavHTTP {
     static func post(_ url: URL, body: JSONValue, headers: [String: String], session: URLSession, timeout: TimeInterval) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: timeout)
@@ -28,20 +35,22 @@ enum NavHTTP {
         req.httpBody = try body.jsonData()
         let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw NavRouteError(refusal(data, status: status), status: status) }
+        guard status == 200 else {
+            let said = serverMessage(data)
+            throw NavRouteError(said ?? "HTTP \(status)", status: status, serverMessage: said)
+        }
         return data
     }
 
-    /// The message of a refusal: Superroute's `message` (a list or a text), the Open Platform's `error.message`, else
-    /// `HTTP <status>`.
-    static func refusal(_ data: Data, status: Int) -> String {
-        if let v = try? JSONDecoder().decode(JSONValue.self, from: data) {
-            if let first = v["message"]?[0]?.stringValue { return first }
-            if let m = v["message"]?.stringValue, !m.isEmpty { return m }
-            if let m = v["error"]?["message"]?.stringValue { return m }
-            if let m = v["error"]?.stringValue { return m }
-        }
-        return "HTTP \(status)"
+    /// The server's own message in a refusal: Superroute's `message` (a list — its first line — or a text), the Open
+    /// Platform's `error.message` (or `error` as a text); nil when it gave none.
+    static func serverMessage(_ data: Data) -> String? {
+        guard let v = try? JSONDecoder().decode(JSONValue.self, from: data) else { return nil }
+        if let first = v["message"]?[0]?.stringValue, !first.isEmpty { return first }
+        if let m = v["message"]?.stringValue, !m.isEmpty { return m }
+        if let m = v["error"]?["message"]?.stringValue, !m.isEmpty { return m }
+        if let m = v["error"]?.stringValue, !m.isEmpty { return m }
+        return nil
     }
 
     /// The body of a probe batch (DESIGN N43): `{"samples": [{time, lat, lng, speed?, course?}], "session"?}`.
@@ -75,7 +84,8 @@ enum NavHTTP {
 }
 
 /// Superroute's `POST {apiBase}/v1/driver/routes/{routeId}/navigation` with the driver's token (the driver apps'
-/// router, DESIGN §4). The body is the event's `superroute_body`.
+/// router, DESIGN §4). The body is the event's `superroute_body`. Progress reports (N47) go to
+/// `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (`progressURL` replaces it).
 public final class SuperrouteDriverRouter: NavRouter {
     public let apiBase: URL
     public let routeId: Int64
@@ -109,6 +119,23 @@ public final class SuperrouteDriverRouter: NavRouter {
         let data = try await NavHTTP.post(probesURL, body: NavHTTP.probeBody(samples), headers: ["Authorization": "Bearer \(try await token())"],
                                           session: session, timeout: timeout)
         return NavHTTP.probesSwitch(data)
+    }
+
+    /// Progress reports (DESIGN N47): `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (the report as
+    /// the core gave it, answer `{accepted, progress}`) unless the app sets another.
+    public lazy var progressURL: URL = NavHTTP.url(apiBase, "v1/driver/routes/\(routeId)/navigation/progress")
+
+    /// False on HTTP 404 or an answer `progress: false`, nil otherwise; a failure is no answer, never thrown.
+    public func sendProgress(_ body: JSONValue) async throws -> Bool? {
+        do {
+            let data = try await NavHTTP.post(progressURL, body: body, headers: ["Authorization": "Bearer \(try await token())"],
+                                              session: session, timeout: timeout)
+            return (try? JSONDecoder().decode(JSONValue.self, from: data))?["progress"]?.boolValue == false ? false : nil
+        } catch let e as NavRouteError {
+            return e.status == 404 ? false : nil
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -235,6 +262,17 @@ public final class RecordedRouter: NavRouter, @unchecked Sendable {
     public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? {
         lock.withLock { probes.append(samples) }
         return probesAnswer
+    }
+
+    private var reports: [JSONValue] = []
+    /// The progress reports taken (DESIGN N47; tests, demos).
+    public var progressReports: [JSONValue] { lock.lock(); defer { lock.unlock() }; return reports }
+    /// What `sendProgress` answers (false: no more reports until the next start).
+    public var progressAnswer: Bool?
+
+    public func sendProgress(_ body: JSONValue) async throws -> Bool? {
+        lock.withLock { reports.append(body) }
+        return progressAnswer
     }
 
     public func fetch(_ need: NeedRoute) async throws -> Data {

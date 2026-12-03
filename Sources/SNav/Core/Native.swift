@@ -53,6 +53,19 @@ final class SNavNative {
 
     func matchFailed(_ id: UInt64) -> Data { SNavNative.take(snav_match_failed(h, id)) }
 
+    /// Starts or stops the journal (DESIGN N45): one JSON line for every call the core gets, after a header line.
+    func journal(_ on: Bool) { snav_journal(h, on) }
+
+    /// The journal's lines since the last take, each ending with a line feed; empty when there are none.
+    func journalTake() -> Data {
+        guard let p = snav_journal_take(h) else { return Data() }
+        defer { snav_free_string(p) }
+        return Data(bytes: p, count: strlen(p))
+    }
+
+    /// No progress report until the next start (N47).
+    func reportsOff() -> Data { SNavNative.take(snav_reports_off(h)) }
+
     func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
 
     func stop() -> Data { SNavNative.take(snav_stop(h)) }

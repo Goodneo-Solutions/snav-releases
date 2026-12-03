@@ -18,7 +18,11 @@ public final class NavController: ObservableObject {
     @Published public private(set) var progress: NavProgress?
     /// The faster route offered and not yet taken or dismissed (N9).
     @Published public private(set) var offeredFaster: FasterRoute?
-    /// The last route request that failed (a refusal, the network), nil once a route is taken again.
+    /// Why the last route request failed (the first route, a reroute, a traffic check): the HTTP status, the server's
+    /// message when it gave one (`NavRouteError.serverMessage`), whether no answer came (`NavRouteError.connection`);
+    /// the router's own error for a router of the app's. Nil before any request and after a route request that was
+    /// answered. Set before the state it leads to (`failed` for the first route), so a subscriber of `onState` reads
+    /// it there; `start` throws an error that carries it.
     @Published public private(set) var lastRouteError: NavRouteError?
     /// The units of the run (`kilometers` or `miles`, as `start` was given).
     @Published public private(set) var units = "kilometers"
@@ -40,6 +44,9 @@ public final class NavController: ObservableObject {
     @Published public private(set) var alternatives: [AlternativeRoute] = []
     /// The roads avoided (N36), as given to `start` or `setAvoid`.
     @Published public private(set) var avoid: [NavAvoid] = []
+    /// A long straight stretch (N49; only with `NavOptions.power` saving): the map draws less often, and the app may
+    /// slow its own work — its location updates are its own, sNav never changes them. `onCalm` on a change.
+    @Published public private(set) var calm = false
 
     /// The core's clock (N33, N34): while guiding or in free drive the controller calls `tick` once a second on the
     /// fixes' clock (the last fix's time plus the time since it came). Off: the app calls `tick` itself.
@@ -60,6 +67,15 @@ public final class NavController: ObservableObject {
     private var lastFixWall: TimeInterval = 0
     private var clock: Timer?
     private var motionReader: SNavMotionReader?
+
+    private let calmSubject = PassthroughSubject<Bool, Never>()
+    private let routeErrorSubject = PassthroughSubject<NavRouteError, Never>()
+    // Counts the starts, so a late "takes none" answer of an earlier run never stops the reports of this one.
+    private var run = 0
+    private var reporting: [UUID: Task<Void, Never>] = [:]
+    private var journalWriter: SNavJournalWriter?
+    private var journalTimer: Task<Void, Never>?
+    private var endedJournalError: Error?
 
     private let subject = PassthroughSubject<NavEvent, Never>()
     private var streams: [UUID: AsyncStream<NavEvent>.Continuation] = [:]
@@ -114,6 +130,14 @@ public final class NavController: ObservableObject {
     public var onNeedMatch: AnyPublisher<NeedMatch, Never> { pick { if case .needMatch(let n) = $0 { return n }; return nil } }
     /// Speed probe batches (N43; the router sends them).
     public var onProbe: AnyPublisher<[ProbeSample], Never> { pick { if case .probe(let p) = $0 { return p }; return nil } }
+    /// A progress report for Superroute (N47): its body, as the router posts it (`NavRouter.sendProgress`). Only while
+    /// guiding a route of Superroute's driver endpoint.
+    public var onReport: AnyPublisher<JSONValue, Never> { pick { if case .report(let b) = $0 { return b }; return nil } }
+    /// `calm` each time it changes (N49).
+    public var onCalm: AnyPublisher<Bool, Never> { calmSubject.eraseToAnyPublisher() }
+    /// Every route request that failed (the first route, a reroute, a traffic check), with its cause: `lastRouteError`
+    /// as it is set. Before the state it leads to (`failed` for the first route) and before `onConnection`.
+    public var onRouteError: AnyPublisher<NavRouteError, Never> { routeErrorSubject.eraseToAnyPublisher() }
     /// The route requests the core asked for (the router answers them; for logs and tests).
     public var onNeedRoute: AnyPublisher<NeedRoute, Never> { pick { if case .needRoute(let n) = $0 { return n }; return nil } }
 
@@ -140,7 +164,9 @@ public final class NavController: ObservableObject {
     }
 
     /// Loads the whole run from `from` (DESIGN N2); without `stops`, the run as Superroute's route set it. Returns
-    /// once the first route is taken; throws `NavRouteError` when it could not be loaded.
+    /// once the first route is taken; throws `NavRouteError` when it could not be loaded: its message is the failed
+    /// request's (the server's when it gave one), else "the route could not be loaded"; its `status`, `serverMessage`
+    /// and `connection` are those of the request that failed (`lastRouteError`, also its `cause`).
     ///
     /// `alternatives` (0–2, DESIGN N35): the first leg's alternatives to offer (`onAlternatives`, `chooseAlternative`);
     /// `avoid` (N36): roads to avoid, changed later with `setAvoid`.
@@ -154,6 +180,7 @@ public final class NavController: ObservableObject {
         self.units = units
         self.avoid = avoid
         probesAccepted = true
+        run += 1
         runStops = []
         remember(stops)
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -283,16 +310,75 @@ public final class NavController: ObservableObject {
         handle(core.stop())
     }
 
-    /// Waits until no route request is in flight (replays and tests).
+    /// Waits until no route request is in flight and no progress report is being posted (replays and tests).
     public func settle() async {
-        while let t = inflight.values.first { await t.value }
+        while let t = inflight.values.first ?? reporting.values.first { await t.value }
     }
 
-    /// Ends guidance and releases the core; the streams end.
+    // MARK: the journal (DESIGN N45)
+
+    /// The file of the journal being written, nil when none is.
+    public private(set) var journalFile: URL?
+
+    /// The last error writing the journal's file, nil when every write went through. Never thrown into the guidance.
+    public var journalError: Error? { journalWriter?.error ?? endedJournalError }
+
+    /// Starts a journal (DESIGN N45): every input of the run from now on — the start, fixes, ticks, motion samples,
+    /// route answers, the app's calls — as JSON lines appended to `file` every `every` seconds (5) and at
+    /// `stopJournal`, after a header line with the core's version and options. Call it before `start` for a journal
+    /// that replays the whole run (docs/FIELD-TESTS.md). The file is the app's: sNav sends it nowhere. A journal holds
+    /// the drive (places, times, the route): the driver's personal data. A journal already being written is stopped
+    /// first; a second journal on the same file adds a recording. The lines are written off the main thread, in
+    /// order; a write that fails is kept in `journalError`. Nothing on a disposed controller.
+    public func startJournal(_ file: URL, every: TimeInterval = 5) {
+        stopJournal()
+        guard !disposed else { return }
+        endedJournalError = nil
+        journalFile = file
+        journalWriter = SNavJournalWriter(file)
+        core.journal(true)
+        let nanos = UInt64(max(0.001, every) * 1_000_000_000)
+        journalTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: nanos)
+                guard let self, !Task.isCancelled else { return }
+                self.writeJournal()
+            }
+        }
+    }
+
+    /// Stops the journal and writes what is left of it; returns when the file holds every line (a short file write
+    /// on the caller's time). Also done by `dispose()`. Nothing when no journal is being written.
+    public func stopJournal() {
+        guard let writer = journalWriter else { return }
+        journalTimer?.cancel()
+        journalTimer = nil
+        if !disposed { core.journal(false) }
+        writeJournal()
+        writer.finish()
+        endedJournalError = writer.error
+        journalWriter = nil
+        journalFile = nil
+    }
+
+    /// Appends the lines the core kept since the last time; the writes follow each other in order.
+    private func writeJournal() {
+        guard let writer = journalWriter, !disposed else { return }
+        let text = core.journalTake()
+        if !text.isEmpty { writer.append(text) }
+    }
+
+    /// Ends guidance and releases the core; a journal being written is finished first (`stopJournal`, with the stop
+    /// as its last line); the streams end.
     public func dispose() {
         guard !disposed else { return }
         handle(core.stop())
+        stopJournal()
         disposed = true
+        for t in reporting.values { t.cancel() }
+        reporting.removeAll()
+        calmSubject.send(completion: .finished)
+        routeErrorSubject.send(completion: .finished)
         updateClock()
         for t in inflight.values { t.cancel() }
         inflight.removeAll()
@@ -325,10 +411,15 @@ public final class NavController: ObservableObject {
             switch e {
             case .state(let s):
                 state = s
+                if s != .guiding { setCalm(false) }
                 if s != .guiding && s != .rerouting { if !alternatives.isEmpty { alternatives = [] } }
                 if s == .idle || s == .arrived || s == .failed { speeding = nil; online = true }
                 updateClock()
-                if s == .failed { finishStart(NavRouteError(lastRouteError?.message ?? "the route could not be loaded", status: lastRouteError?.status)) }
+                if s == .failed {
+                    let why = lastRouteError
+                    finishStart(NavRouteError(why?.message ?? "the route could not be loaded", status: why?.status, serverMessage: why?.serverMessage,
+                                              connection: why?.connection ?? false, cause: why))
+                }
                 if s == .idle { finishStart(NavRouteError("sNav: stopped")) ; offeredFaster = nil }
                 stopsMoved = true
             case .route(let r):
@@ -341,6 +432,7 @@ public final class NavController: ObservableObject {
                 if p.stopStates != progress?.stopStates { stopsMoved = true }
                 progress = p
                 got = p
+                setCalm(p.calm)
             case .approach(let l, let s, let d):
                 approaching = StopApproach(leg: l, stop: s, distanceM: d)
                 stopsMoved = true
@@ -362,6 +454,8 @@ public final class NavController: ObservableObject {
                 fetchMatch(n)
             case .probe(let samples):
                 send(samples)
+            case .report(let body):
+                sendReport(body)
             case .announcement, .returnToRoute, .unknown:
                 break
             }
@@ -372,6 +466,26 @@ public final class NavController: ObservableObject {
             if case .route = e { finishStart(nil) }
         }
         return got
+    }
+
+    private func setCalm(_ now: Bool) {
+        guard now != calm else { return }
+        calm = now
+        calmSubject.send(now)
+    }
+
+    /// Fire and forget (N47): a failure is ignored and the next report still sent; once Superroute says it takes none
+    /// (404, `progress: false`) the core gives no more until the next start.
+    private func sendReport(_ body: JSONValue) {
+        let router = self.router
+        let of = run
+        let key = UUID()
+        reporting[key] = Task { [weak self] in
+            let wanted = try? await router.sendProgress(body)
+            guard let self else { return }
+            self.reporting[key] = nil
+            if wanted == .some(false), !self.disposed, of == self.run { self.handle(self.core.reportsOff()) }
+        }
     }
 
     /// Adds stops not yet known to `runStops`, in order.
@@ -408,14 +522,17 @@ public final class NavController: ObservableObject {
         inflight[need.id] = Task { [weak self] in
             var body: Data?
             var failure: NavRouteError?
-            do { body = try await router.fetch(need) } catch let e as NavRouteError { failure = e } catch { failure = NavRouteError(error.localizedDescription) }
+            do { body = try await router.fetch(need) } catch { failure = NavRouteError.of(error) }
             guard let self else { return }
             self.inflight[need.id] = nil
             guard !self.disposed, !Task.isCancelled else { return }
+            // Before the core's events, so the failed state and what start() throws find the cause — and an answer
+            // the core cannot read fails with none (never an earlier request's).
+            if failure != nil || self.lastRouteError != nil { self.lastRouteError = failure }
             if let body {
                 self.handle(self.core.answer(need.id, body))
             } else {
-                self.lastRouteError = failure
+                if let failure { self.routeErrorSubject.send(failure) }
                 self.handle(self.core.failed(need.id))
             }
         }
@@ -495,4 +612,39 @@ extension NavController {
             if accepted == .some(false) { self?.probesAccepted = false }
         }
     }
+}
+
+/// Appends a journal's lines to its file (DESIGN N45) on a queue of its own, in the order given.
+final class SNavJournalWriter: @unchecked Sendable {
+    private let file: URL
+    private let queue = DispatchQueue(label: "ca.superroute.snav.journal", qos: .utility)
+    private let lock = NSLock()
+    private var failure: Error?
+
+    init(_ file: URL) { self.file = file }
+
+    /// The last error of a write, nil when every one went through.
+    var error: Error? { lock.withLock { failure } }
+
+    func append(_ text: Data) {
+        queue.async { [self] in
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if !FileManager.default.fileExists(atPath: file.path) {
+                    try text.write(to: file)
+                } else {
+                    let h = try FileHandle(forWritingTo: file)
+                    defer { try? h.close() }
+                    try h.seekToEnd()
+                    try h.write(contentsOf: text)
+                    try h.synchronize()
+                }
+            } catch {
+                lock.withLock { failure = error }
+            }
+        }
+    }
+
+    /// Returns once every line given so far is in the file.
+    func finish() { queue.sync {} }
 }

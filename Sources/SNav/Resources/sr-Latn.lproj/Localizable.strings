@@ -9,8 +9,9 @@
 "snav.faster_route" = "Dostupna je brža ruta: %@ manje";
 "snav.take" = "Prihvati";
 "snav.keep" = "Zadrži ovu rutu";
-"snav.mute" = "Isključi glas";
-"snav.unmute" = "Uključi glas";
+"snav.mute" = "Isključi zvuk";
+"snav.unmute" = "Uključi zvuk";
+"snav.exit" = "Zatvori";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Približavate se: %@";
 "snav.arrived_at" = "Stigli ste: %@";

@@ -9,8 +9,9 @@
 "snav.faster_route" = "Snellere route beschikbaar: %@ minder";
 "snav.take" = "Nemen";
 "snav.keep" = "Deze route houden";
-"snav.mute" = "Stem uit";
-"snav.unmute" = "Stem aan";
+"snav.mute" = "Dempen";
+"snav.unmute" = "Dempen opheffen";
+"snav.exit" = "Sluiten";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Bijna bij %@";
 "snav.arrived_at" = "Aangekomen: %@";
