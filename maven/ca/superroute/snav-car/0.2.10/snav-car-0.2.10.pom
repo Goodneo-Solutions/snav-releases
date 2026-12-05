@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <!-- This module was also published with a richer model, Gradle metadata,  -->
+  <!-- which should be used instead. Do not delete the following line which  -->
+  <!-- is to indicate to Gradle or any Gradle module metadata file consumer  -->
+  <!-- that they should prefer consuming it instead. -->
+  <!-- do_not_remove: published-with-gradle-metadata -->
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>ca.superroute</groupId>
+  <artifactId>snav-car</artifactId>
+  <version>0.2.10</version>
+  <packaging>aar</packaging>
+  <name>sNav for Android Auto</name>
+  <description>sNav's guidance on Android Auto: the Car App Library's navigation template, drawn on sMap.</description>
+  <url>https://open.superroute.ca/developer/snav</url>
+  <organization>
+    <name>Goodneo Solutions</name>
+    <url>https://open.superroute.ca</url>
+  </organization>
+  <licenses>
+    <license>
+      <name>Superroute SDK License</name>
+      <url>https://open.superroute.ca/developer/license</url>
+    </license>
+  </licenses>
+  <scm>
+    <url>https://github.com/Goodneo-Solutions/snav-releases</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>ca.superroute</groupId>
+      <artifactId>snav</artifactId>
+      <version>0.2.10</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>androidx.car.app</groupId>
+      <artifactId>app</artifactId>
+      <version>1.7.0</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-stdlib</artifactId>
+      <version>2.2.20</version>
+      <scope>compile</scope>
+    </dependency>
+  </dependencies>
+</project>
