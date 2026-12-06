@@ -12,6 +12,7 @@
 "snav.mute" = "Isključi zvuk";
 "snav.unmute" = "Uključi zvuk";
 "snav.exit" = "Zatvori";
+"snav.recenter" = "Nazad na moju poziciju";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Približavate se: %@";
 "snav.arrived_at" = "Stigli ste: %@";

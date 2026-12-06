@@ -12,6 +12,7 @@
 "snav.mute" = "Stumm schalten";
 "snav.unmute" = "Ton einschalten";
 "snav.exit" = "Schließen";
+"snav.recenter" = "Zurück zu meiner Position";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Gleich erreicht: %@";
 "snav.arrived_at" = "Angekommen: %@";

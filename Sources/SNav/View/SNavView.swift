@@ -43,6 +43,13 @@ final class SNavViewModel: ObservableObject {
     #if os(iOS)
     weak var mapView: SMapView?
     #endif
+    /// Whether the map follows the vehicle (DESIGN N53): the binding's, published for the button.
+    @Published private(set) var following = true
+    /// The view's `recenterAfter` (N54), for the binding made later; nil the default.
+    var recenterAfterS: Double?
+    /// The app's handler of `onFollowingChanged` and its own `SNavFollowing` (N53, N55).
+    var followingChanged: ((Bool) -> Void)?
+    weak var followingHandle: SNavFollowing?
 
     /// Whether `stop`'s line is the first of its place: no other stop awaiting with it has had its line spoken
     /// (several stops at one place arrive, and are left, together: one spoken line, DESIGN N27 notes).
@@ -154,6 +161,8 @@ final class SNavViewModel: ObservableObject {
         guard binding == nil else { return }
         let b = SNavMapBinding(surface: surface, nav: nav)
         b.bottomInset = inset ?? bottomInset
+        b.recenterAfterS = SNavMapBinding.recenterSeconds(recenterAfterS)
+        b.onFollowingChange.sink { [weak self] f in self?.followingChanged(f) }.store(in: &followingBag)
         binding = b
         Task { try? await b.attach() }
     }
@@ -164,8 +173,35 @@ final class SNavViewModel: ObservableObject {
         binding?.setBottomInset(points)
     }
 
+    /// Follows the binding's `following` (N53): the button, the app's handler and its handle.
+    private func followingChanged(_ f: Bool) {
+        if f != following { following = f }
+        followingHandle?.set(f)
+        followingChanged?(f)
+    }
+
+    private var followingBag = Set<AnyCancellable>()
+
+    /// The map follows the vehicle again (N53), as the back-to-the-vehicle button does.
+    func recenter() { binding?.recenter() }
+
+    /// The seconds before the map follows again by itself from now on (N54; nil the default, 0 never).
+    func setRecenterAfter(_ seconds: Double?) {
+        recenterAfterS = seconds
+        binding?.setRecenterAfter(seconds)
+    }
+
+    /// Connects the app's `SNavFollowing` (N55): its `recenter()` reaches this view's binding.
+    func connect(_ handle: SNavFollowing?) {
+        followingHandle = handle
+        handle?.set(following)
+        handle?.recenterCall = { [weak self] in self?.recenter() }
+    }
+
     func disappear() {
         bag.removeAll()
+        followingBag.removeAll()
+        if !following { followingChanged(true) }
         corridor?.detach()
         corridor = nil
         speaker?.detach()
@@ -184,7 +220,9 @@ final class SNavViewModel: ObservableObject {
 /// What arrival means is the app's: `onArrive` gets the stop (with its orders) and guidance goes on to the next.
 ///
 /// The controls over the map, on the right above the bottom area: the voice button (mute / unmute, `voiceButton`) and,
-/// with `onExit`, a close control. The end of the run: `onRunEnded` once the last stop is finished, and a panel at the
+/// with `onExit`, a close control; once the driver moved the map, the back-to-the-vehicle button on top of them (or at
+/// the app's corner, `recenterButton`) until it follows again — by a tap, or by itself `recenterAfter` seconds later
+/// (DESIGN N53–N55). The end of the run: `onRunEnded` once the last stop is finished, and a panel at the
 /// bottom in place of the card (`runEndedSlot`'s view; without one and with `onExit`, "End of the run" and "Close").
 /// The map keeps the room of the bottom area and of the arrival panel free under the vehicle, measured as they are
 /// laid out (`bottomInset` sets one figure instead).
@@ -217,12 +255,18 @@ public struct SNavView: View {
     private var chime = false
     private var corridor = false
     private var corridorChanged: ((SNavCorridorState) -> Void)?
+    private var recenterAfterSeconds: Double?
+    private var recenterPlacement: SNavRecenterPlacement? = SNavRecenterPlacement()
+    private var followingChanged: ((Bool) -> Void)?
+    private var followingHandle: SNavFollowing?
     @StateObject private var model = SNavViewModel()
     @State private var approachFolded = false
     @State private var detent: SNavPanelDetent = .half
     /// The bottom area's height as it was last laid out (the card, the app's own, the end-of-run panel); nil before
     /// the first layout.
     @State private var bottomHeight: CGFloat?
+    /// The height of what stacks under the top edge (the banner and the cards under it), as last laid out.
+    @State private var topHeight: CGFloat = 0
 
     /// Room kept for the bottom area until it is measured: the map keeps the position in the middle of what is left.
     static let cardInset = 140.0
@@ -388,6 +432,52 @@ public struct SNavView: View {
     }
     #endif
 
+    // MARK: back to the vehicle (N53–N55)
+
+    /// Seconds after the driver's last move of the map before it follows the vehicle again by itself (DESIGN N54;
+    /// default 10, 0 never: the button only; above 0 at least 3, at most 300, nil or negative the default). It may
+    /// change while the view is shown: a count running starts again.
+    public func recenterAfter(_ seconds: Double?) -> SNavView {
+        var v = self
+        v.recenterAfterSeconds = seconds
+        return v
+    }
+
+    /// The back-to-the-vehicle button (DESIGN N53, N55), shown while the map does not follow: its place (the default:
+    /// the top of the controls, above the close control and the voice button), or nil for none — an app with its own
+    /// button reads `onFollowingChanged` / `following(_:)` and calls `SNavFollowing.recenter()`. It may change while
+    /// the view is shown. sNav keeps no setting: the app keeps the driver's choice and passes it.
+    public func recenterButton(_ placement: SNavRecenterPlacement?) -> SNavView {
+        var v = self
+        v.recenterPlacement = placement
+        return v
+    }
+
+    /// The map stopped or started following the vehicle (DESIGN N53): the driver moved it, or it follows again. Read
+    /// when the view appears.
+    public func onFollowingChanged(_ handler: @escaping (_ following: Bool) -> Void) -> SNavView {
+        var v = self
+        v.followingChanged = handler
+        return v
+    }
+
+    /// The app's own `SNavFollowing` (DESIGN N53, N55): `following` kept up to date, `recenter()` follows again.
+    public func following(_ handle: SNavFollowing) -> SNavView {
+        var v = self
+        v.followingHandle = handle
+        return v
+    }
+
+    var recenterAfterValue: Double? { recenterAfterSeconds }
+    var recenterPlacementValue: SNavRecenterPlacement? { recenterPlacement }
+    var followingHandleValue: SNavFollowing? { followingHandle }
+
+    /// The back-to-the-vehicle button shows now (N53): the map does not follow and the app did not hide it.
+    private var showsRecenter: Bool { recenterPlacement != nil && !model.following }
+
+    /// The button sits at the top of the controls (N55): bottom right without a distance of the app's.
+    private var recenterInControls: Bool { recenterPlacement?.isDefault == true }
+
     /// A short chime when the driver goes over the speed limit (DESIGN N32); off by default.
     public func speedingChime(_ on: Bool = true) -> SNavView {
         var v = self
@@ -473,27 +563,30 @@ public struct SNavView: View {
                     .onAppear { model.setInset(inset) }
                     .onChange(of: inset) { model.setInset($0) }
                 VStack(spacing: 8) {
-                    if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
-                    if let lanes = g.lanes { HStack { SNavLaneStrip(lanes: lanes); Spacer() } }
-                    if let deg = g.returnArrowDeg, let d = g.returnDistanceM {
-                        SNavReturnCard(arrowDeg: deg, distance: texts.distance(d, miles: miles), texts: texts)
+                    VStack(spacing: 8) {
+                        if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
+                        if let lanes = g.lanes { HStack { SNavLaneStrip(lanes: lanes); Spacer() } }
+                        if let deg = g.returnArrowDeg, let d = g.returnDistanceM {
+                            SNavReturnCard(arrowDeg: deg, distance: texts.distance(d, miles: miles), texts: texts)
+                        }
+                        if !g.alternatives.isEmpty {
+                            SNavAlternativeChips(alternatives: g.alternatives, texts: texts) { [nav] in nav.chooseAlternative($0) }
+                        }
+                        if continuousOn, continuousOptions.showApproach, nav.awaiting.isEmpty, let a = nav.approaching {
+                            SNavApproachCard(approach: a, distance: texts.distance(approachLeft(a), miles: miles), texts: texts,
+                                             content: approachContent?(a), folded: $approachFolded)
+                        }
+                        if let l = model.leftPrompt {
+                            SNavLeftPrompt(left: l, stops: model.leftPlace, distance: texts.distance(l.distanceM, miles: miles), texts: texts,
+                                           choices: leftChoices) { model.closePrompt() }
+                        }
+                        if let f = nav.offeredFaster { fasterView(f) }
                     }
-                    if !g.alternatives.isEmpty {
-                        SNavAlternativeChips(alternatives: g.alternatives, texts: texts) { [nav] in nav.chooseAlternative($0) }
-                    }
-                    if continuousOn, continuousOptions.showApproach, nav.awaiting.isEmpty, let a = nav.approaching {
-                        SNavApproachCard(approach: a, distance: texts.distance(approachLeft(a), miles: miles), texts: texts,
-                                         content: approachContent?(a), folded: $approachFolded)
-                    }
-                    if let l = model.leftPrompt {
-                        SNavLeftPrompt(left: l, stops: model.leftPlace, distance: texts.distance(l.distanceM, miles: miles), texts: texts,
-                                       choices: leftChoices) { model.closePrompt() }
-                    }
-                    if let f = nav.offeredFaster { fasterView(f) }
+                    .background(GeometryReader { t in Color.clear.preference(key: SNavTopHeightKey.self, value: t.size.height) })
                     Spacer()
                     // The limit badge and the controls, above the bottom area whatever its height (under the arrival
                     // panel when it is open over them).
-                    if g.speedLimit != nil || showsVoiceButton || exit != nil {
+                    if g.speedLimit != nil || showsVoiceButton || exit != nil || (showsRecenter && recenterInControls) {
                         HStack(alignment: .bottom) {
                             if let limit = g.speedLimit { SNavSpeedBadge(limit: limit, texts: texts) }
                             Spacer()
@@ -509,6 +602,7 @@ public struct SNavView: View {
                     .background(GeometryReader { b in Color.clear.preference(key: SNavBottomHeightKey.self, value: b.size.height) })
                 }
                 .onPreferenceChange(SNavBottomHeightKey.self) { bottomHeight = $0 }
+                .onPreferenceChange(SNavTopHeightKey.self) { topHeight = $0 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .padding(.trailing, showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0)
@@ -524,14 +618,30 @@ public struct SNavView: View {
                         panel.transition(.move(edge: .bottom))
                     }
                 }
+                // Back to the vehicle at the app's corner (N55), over the panels, inside the room they leave.
+                if showsRecenter, let p = recenterPlacement, !p.isDefault {
+                    let room = Self.recenterRoom(bottom: showsArrival && !side ? 0 : (g.freeDrive ? 0 : bottomHeight ?? CGFloat(Self.cardInset)),
+                                                 sheet: showsArrival && !side ? SNavPanelMath.restHeight(detent, height: continuousOptions.arrivalHeight, in: geo.size.height) : 0,
+                                                 top: topHeight,
+                                                 side: showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0,
+                                                 limit: g.speedLimit != nil)
+                    SNavRecenterButton(texts: texts) { model.recenter() }
+                        .padding(Self.recenterPadding(p, room: room))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
+                }
             }
         }
         .onAppear {
+            model.recenterAfterS = recenterAfterSeconds
+            model.followingChanged = followingChanged
+            model.connect(followingHandle)
             model.chime = chime
             model.audioSession = setsAudioSession
             model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
             keepCorridor()
         }
+        .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
+        .onChange(of: followingHandle.map(ObjectIdentifier.init)) { _ in model.connect(followingHandle) }
         .onChange(of: voice) { on in
             // The app's own switch: followed unless the view is there already (a tap the app kept and gave back).
             if on != model.voiceOn { model.setVoice(on) }
@@ -575,10 +685,11 @@ public struct SNavView: View {
         return max(0, min(want, most))
     }
 
-    /// The controls over the map, on the right above the bottom area: the close control (with `onExit`) above the
-    /// voice button.
+    /// The controls over the map, on the right above the bottom area: the back-to-the-vehicle button while the map does
+    /// not follow (its default place, N55), the close control (with `onExit`) and the voice button.
     @ViewBuilder private var controls: some View {
         VStack(spacing: 10) {
+            if showsRecenter && recenterInControls { SNavRecenterButton(texts: texts) { model.recenter() } }
             if let exit { SNavExitButton(texts: texts, action: exit) }
             if showsVoiceButton {
                 SNavVoiceButton(muted: !model.voiceOn, texts: texts) { muted in
@@ -772,6 +883,106 @@ struct SNavRunEnd: Equatable {
     }
 }
 
+/// Where the back-to-the-vehicle button sits (DESIGN N55): a corner of the view and the distance from its edges
+/// (points), counted inside the room the view's own panels leave — the bottom corners above the bottom area and the
+/// open arrival panel, the top corners under the banner and what stacks under it. The default, bottom right without
+/// `x` / `y`, is the top of the controls column (above the close control and the voice button); bottom left without
+/// `y` keeps clear of the speed-limit badge.
+public struct SNavRecenterPlacement: Equatable {
+    public enum Corner: String, CaseIterable {
+        case bottomRight, bottomLeft, topRight, topLeft
+
+        var alignment: Alignment {
+            switch self {
+            case .bottomRight: return .bottomTrailing
+            case .bottomLeft: return .bottomLeading
+            case .topRight: return .topTrailing
+            case .topLeft: return .topLeading
+            }
+        }
+
+        var left: Bool { self == .bottomLeft || self == .topLeft }
+        var top: Bool { self == .topLeft || self == .topRight }
+    }
+
+    public var corner: Corner
+    /// Points from the corner's side edge; nil 12.
+    public var x: CGFloat?
+    /// Points from the corner's top or bottom edge (the room's); nil 12.
+    public var y: CGFloat?
+
+    public init(corner: Corner = .bottomRight, x: CGFloat? = nil, y: CGFloat? = nil) {
+        self.corner = corner; self.x = x; self.y = y
+    }
+
+    /// The default place: the top of the controls.
+    public var isDefault: Bool { corner == .bottomRight && x == nil && y == nil }
+}
+
+/// The room the view's own panels take at each edge, for the button's place (N55).
+struct SNavRecenterRoom: Equatable {
+    /// From the bottom edge: the bottom area (with its padding) or the open arrival panel, whichever is taller.
+    var bottom: CGFloat
+    /// From the top edge: the banner and what stacks under it (with the padding).
+    var top: CGFloat
+    /// From the right edge: the arrival panel at the side.
+    var trailing: CGFloat
+    /// The speed-limit badge shows (bottom left keeps clear of it).
+    var limit: Bool
+}
+
+extension SNavView {
+    /// The speed-limit badge's height (the US sign, the taller) and the gap kept above it (N55).
+    static let limitBadgeHeight: CGFloat = 64
+    static let recenterGap: CGFloat = 12
+
+    /// The room the panels leave (N55): `bottom` the bottom area's measured height (0 none), `sheet` the arrival
+    /// panel's height at rest when it shows at the bottom, `top` what stacks under the top edge, `side` the arrival
+    /// panel's width at the side.
+    static func recenterRoom(bottom: CGFloat, sheet: CGFloat, top: CGFloat, side: CGFloat, limit: Bool) -> SNavRecenterRoom {
+        let area = bottom > 0 ? bottom + CGFloat(bottomPadding) : 0
+        return SNavRecenterRoom(bottom: max(area, sheet), top: top > 0 ? top + 8 : 0, trailing: side, limit: limit)
+    }
+
+    /// The button's padding from the view's edges at its corner (N55).
+    static func recenterPadding(_ p: SNavRecenterPlacement, room: SNavRecenterRoom) -> EdgeInsets {
+        let x = max(0, p.x ?? recenterGap), y = max(0, p.y ?? recenterGap)
+        var e = EdgeInsets()
+        if p.corner.left { e.leading = x } else { e.trailing = room.trailing + x }
+        if p.corner.top {
+            e.top = room.top + y
+        } else {
+            e.bottom = room.bottom + y
+            // Bottom left without a distance of the app's: above the speed-limit badge when it shows.
+            if p.corner.left && p.y == nil && room.limit { e.bottom += limitBadgeHeight + 10 }
+        }
+        return e
+    }
+}
+
+/// The height of what stacks under the top edge as it is laid out.
+struct SNavTopHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The map's following for an app that draws its own back-to-the-vehicle button (DESIGN N53, N55): given to the view
+/// with `SNavView.following(_:)` (the hosting controllers make one of their own), `following` follows the map and
+/// `recenter()` follows the vehicle again.
+@MainActor
+public final class SNavFollowing: ObservableObject {
+    /// Whether the map follows the vehicle now (true before the view shows).
+    @Published public private(set) var following = true
+    var recenterCall: (() -> Void)?
+
+    public init() {}
+
+    /// The map follows the vehicle again (nothing before the view's map is ready).
+    public func recenter() { recenterCall?() }
+
+    func set(_ f: Bool) { if f != following { following = f } }
+}
+
 /// The bottom area's height as it is laid out.
 struct SNavBottomHeightKey: PreferenceKey {
     static var defaultValue: CGFloat? { nil }
@@ -783,12 +994,13 @@ struct SNavBottomHeightKey: PreferenceKey {
 public final class SNavViewController: UIHostingController<SNavView> {
     public init(nav: NavController, mapOptions: SMapOptions, texts: SNavTexts = SNavTexts(), voice: Bool = true,
                 positions: AnyPublisher<NavFix, Never>? = nil, onArrive: ((NavStop) -> Void)? = nil) {
-        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive))
+        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive)
+            .following(SNavFollowing()))
     }
 
     /// A guidance view already set up (continuous mode's slots and options: `continuous`, `approachSlot`,
     /// `arrivalSlot`).
-    public init(view: SNavView) { super.init(rootView: view) }
+    public init(view: SNavView) { super.init(rootView: view.followingHandleValue == nil ? view.following(SNavFollowing()) : view) }
 
     /// Room at the bottom (points) for a sheet the app draws over the map (`SNavView.mapBottomInset`).
     public var mapBottomInset: CGFloat? {
@@ -808,6 +1020,27 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.bottomInset(newValue) }
     }
 
+    /// Seconds after the driver's last move of the map before it follows again by itself (`SNavView.recenterAfter`,
+    /// DESIGN N54); it may change while the view is shown.
+    public var recenterAfterS: Double? {
+        get { rootView.recenterAfterValue }
+        set { rootView = rootView.recenterAfter(newValue) }
+    }
+
+    /// The back-to-the-vehicle button's place, nil for none (`SNavView.recenterButton`, DESIGN N55); it may change
+    /// while the view is shown.
+    public var recenterButton: SNavRecenterPlacement? {
+        get { rootView.recenterPlacementValue }
+        set { rootView = rootView.recenterButton(newValue) }
+    }
+
+    /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
+    /// one the app gave with `SNavView.following(_:)`).
+    public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
+
+    /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
+    public func recenter() { following.recenter() }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
@@ -816,11 +1049,12 @@ public final class SNavViewController: UIHostingController<SNavView> {
 public final class SNavNSView: NSHostingView<SNavView> {
     public init(nav: NavController, mapOptions: SMapOptions, texts: SNavTexts = SNavTexts(), voice: Bool = true,
                 positions: AnyPublisher<NavFix, Never>? = nil, onArrive: ((NavStop) -> Void)? = nil) {
-        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive))
+        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive)
+            .following(SNavFollowing()))
     }
 
     /// A guidance view already set up (continuous mode's slots and options).
-    public init(view: SNavView) { super.init(rootView: view) }
+    public init(view: SNavView) { super.init(rootView: view.followingHandleValue == nil ? view.following(SNavFollowing()) : view) }
 
     /// Room at the bottom (points) for a sheet the app draws over the map (`SNavView.mapBottomInset`).
     public var mapBottomInset: CGFloat? {
@@ -843,6 +1077,27 @@ public final class SNavNSView: NSHostingView<SNavView> {
     @available(*, unavailable)
     required init(rootView: SNavView) { super.init(rootView: rootView) }
 
+    /// Seconds after the driver's last move of the map before it follows again by itself (`SNavView.recenterAfter`,
+    /// DESIGN N54); it may change while the view is shown.
+    public var recenterAfterS: Double? {
+        get { rootView.recenterAfterValue }
+        set { rootView = rootView.recenterAfter(newValue) }
+    }
+
+    /// The back-to-the-vehicle button's place, nil for none (`SNavView.recenterButton`, DESIGN N55); it may change
+    /// while the view is shown.
+    public var recenterButton: SNavRecenterPlacement? {
+        get { rootView.recenterPlacementValue }
+        set { rootView = rootView.recenterButton(newValue) }
+    }
+
+    /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
+    /// one the app gave with `SNavView.following(_:)`).
+    public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
+
+    /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
+    public func recenter() { following.recenter() }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
@@ -851,11 +1106,12 @@ public final class SNavNSView: NSHostingView<SNavView> {
 public final class SNavViewController: NSHostingController<SNavView> {
     public init(nav: NavController, mapOptions: SMapOptions, texts: SNavTexts = SNavTexts(), voice: Bool = true,
                 positions: AnyPublisher<NavFix, Never>? = nil, onArrive: ((NavStop) -> Void)? = nil) {
-        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive))
+        super.init(rootView: SNavView(nav: nav, mapOptions: mapOptions, texts: texts, voice: voice, positions: positions, onArrive: onArrive)
+            .following(SNavFollowing()))
     }
 
     /// A guidance view already set up (continuous mode's slots and options).
-    public init(view: SNavView) { super.init(rootView: view) }
+    public init(view: SNavView) { super.init(rootView: view.followingHandleValue == nil ? view.following(SNavFollowing()) : view) }
 
     /// Room at the bottom (points) for a sheet the app draws over the map (`SNavView.mapBottomInset`).
     public var mapBottomInset: CGFloat? {
@@ -874,6 +1130,27 @@ public final class SNavViewController: NSHostingController<SNavView> {
         get { rootView.fixedBottomInsetValue }
         set { rootView = rootView.bottomInset(newValue) }
     }
+
+    /// Seconds after the driver's last move of the map before it follows again by itself (`SNavView.recenterAfter`,
+    /// DESIGN N54); it may change while the view is shown.
+    public var recenterAfterS: Double? {
+        get { rootView.recenterAfterValue }
+        set { rootView = rootView.recenterAfter(newValue) }
+    }
+
+    /// The back-to-the-vehicle button's place, nil for none (`SNavView.recenterButton`, DESIGN N55); it may change
+    /// while the view is shown.
+    public var recenterButton: SNavRecenterPlacement? {
+        get { rootView.recenterPlacementValue }
+        set { rootView = rootView.recenterButton(newValue) }
+    }
+
+    /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
+    /// one the app gave with `SNavView.following(_:)`).
+    public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
+
+    /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
+    public func recenter() { following.recenter() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

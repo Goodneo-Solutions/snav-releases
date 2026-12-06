@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import SMapMac
+import WebKit
 
 /// The binding's map calls on the sMap macOS SDK's `SMapMacView`. The macOS SDK 1.6.18 has the layer calls in Swift
 /// but not yet the location calls of MAP-SDK-DESIGN §17 (`setUserLocation`, `setTracking`, `pushLocation`,
@@ -21,6 +22,44 @@ public final class SNavSMapMacSurface: SNavMapSurface {
             m.setUserLocation({icon: 'vehicle', accuracyCircle: false});
             m.setTracking('followCourse', {zoom: zoom, pitch: pitch, padding: {top: 0, bottom: bottom, left: 0, right: 0}});
             """, ["zoom": zoom, "pitch": pitch, "bottom": bottomInset])
+    }
+
+    public func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws {
+        try await js("m.setTracking('followCourse', {zoom: zoom, pitch: pitch, padding: {top: 0, bottom: bottom, left: 0, right: 0}});",
+                     ["zoom": zoom, "pitch": pitch, "bottom": bottomInset])
+    }
+
+    /// The page's message handler of the tracking changes (`window.webkit.messageHandlers.snavTracking`).
+    static let trackingHandler = "snavTracking"
+    private var trackingReceiver: SNavTrackingReceiver?
+    private var moveToken: SMapListenerToken?
+
+    /// The page map's `trackingchange` (the macOS SDK tells it to no Swift call) through a message handler of sNav's
+    /// own on the map's web view, and sMap's `.move` events (DESIGN N53, N54).
+    public func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async {
+        if let token = moveToken {
+            map.off(token)
+            moveToken = nil
+        }
+        if trackingReceiver != nil {
+            trackingReceiver = nil
+            try? await js("if (window.__snavTracking) { m.off('trackingchange', window.__snavTracking); window.__snavTracking = null; }")
+            map.webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.trackingHandler)
+        }
+        if let onTracking {
+            let receiver = SNavTrackingReceiver(onTracking)
+            map.webView.configuration.userContentController.add(receiver, name: Self.trackingHandler)
+            trackingReceiver = receiver
+            try? await js("""
+                if (window.__snavTracking) m.off('trackingchange', window.__snavTracking);
+                window.__snavTracking = function (e) {
+                  var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(Self.trackingHandler);
+                  if (h) h.postMessage(String((e && e.mode) || 'none'));
+                };
+                m.on('trackingchange', window.__snavTracking);
+                """)
+        }
+        if let onMove { moveToken = map.on(.move) { _ in onMove() } }
     }
 
     public func stopFollowing() async {
@@ -90,6 +129,19 @@ public final class SNavSMapMacSurface: SNavMapSurface {
         map.removeLayer(id)
         let o = SMapMacMarkerOptions(anchor: .bottom, idProperty: "id") { SNavMapPlan.stopPinHTML($0) }
         try map.addCustomMarkers(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
+    }
+}
+
+/// Takes the page's tracking changes to Swift (the web view keeps its handlers strongly: this one holds only the
+/// callback, and is taken away when the binding stops watching).
+final class SNavTrackingReceiver: NSObject, WKScriptMessageHandler {
+    private let onTracking: (String) -> Void
+    init(_ onTracking: @escaping (String) -> Void) { self.onTracking = onTracking }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let mode = message.body as? String else { return }
+        let tell = onTracking
+        MainActor.assumeIsolated { tell(mode) }
     }
 }
 

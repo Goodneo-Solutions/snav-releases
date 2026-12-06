@@ -12,6 +12,7 @@
 "snav.mute" = "Ztlumit";
 "snav.unmute" = "Zrušit ztlumení";
 "snav.exit" = "Zavřít";
+"snav.recenter" = "Zpět na mou polohu";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Blížíte se: %@";
 "snav.arrived_at" = "Dorazili jste: %@";

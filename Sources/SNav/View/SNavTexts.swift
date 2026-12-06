@@ -22,6 +22,8 @@ public struct SNavTexts {
     public var unmute: String
     /// The close control's name and the button of the default end-of-run panel: "Close".
     public var exit: String
+    /// The back-to-the-vehicle button's name (DESIGN N53): "Back to my position".
+    public var recenter: String
     /// Continuous mode (DESIGN N24–N27). "Approaching %@" with the stop's name (`stopName`).
     public var approaching: (String) -> String
     /// "Arrived: %@" with the stop's name.
@@ -80,6 +82,7 @@ public struct SNavTexts {
         mute = t("snav.mute")
         unmute = t("snav.unmute")
         exit = t("snav.exit")
+        recenter = t("snav.recenter")
         let appr = t("snav.approaching"), arr = t("snav.arrived_at"), ord = t("snav.orders"), left = t("snav.left_unfinished")
         let sayAppr = t("snav.say_approaching"), sayArr = t("snav.say_arrived")
         approaching = { String(format: appr, $0) }

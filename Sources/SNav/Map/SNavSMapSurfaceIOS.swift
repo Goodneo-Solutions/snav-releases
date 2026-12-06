@@ -17,6 +17,39 @@ public final class SNavSMapSurface: SNavMapSurface {
         map.setTracking(.followCourse, options: SMapTrackingOptions(zoom: zoom, pitch: pitch, padding: SMapPadding(top: 0, bottom: bottomInset, left: 0, right: 0)))
     }
 
+    public func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws {
+        map.setTracking(.followCourse, options: SMapTrackingOptions(zoom: zoom, pitch: pitch, padding: SMapPadding(top: 0, bottom: bottomInset, left: 0, right: 0)))
+    }
+
+    private var watching = false
+    private var appTracking: ((SMapTrackingChange) -> Void)?
+    private var appCamera: ((SMapView) -> Void)?
+
+    /// sMap's `onTrackingChange` and `onCameraChange` (DESIGN N53, N54); what the app had set on them is still called,
+    /// and set back when the binding stops watching.
+    public func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async {
+        if watching {
+            map.onTrackingChange = appTracking
+            map.onCameraChange = appCamera
+            appTracking = nil
+            appCamera = nil
+            watching = false
+        }
+        guard onTracking != nil || onMove != nil else { return }
+        let tracking = map.onTrackingChange, camera = map.onCameraChange
+        appTracking = tracking
+        appCamera = camera
+        watching = true
+        map.onTrackingChange = { change in
+            tracking?(change)
+            onTracking?(change.mode.rawValue)
+        }
+        map.onCameraChange = { view in
+            camera?(view)
+            onMove?()
+        }
+    }
+
     public func stopFollowing() async {
         map.setTracking(.none)
         map.setUserLocation(nil)

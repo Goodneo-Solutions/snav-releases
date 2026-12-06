@@ -13,7 +13,7 @@ public func navLanguageForDevice() -> String { navLanguageFor(Locale.preferredLa
 
 /// sNav's version (every platform shares it, DESIGN N15) and the core's.
 public enum SNavVersion {
-    public static let current = "0.2.10"
+    public static let current = "0.2.11"
     /// The Rust core's own version.
     public static var core: String { SNavNative.version }
 }

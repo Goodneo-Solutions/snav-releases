@@ -1,11 +1,11 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// sNav for iOS and macOS, release 0.2.10. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
+// sNav for iOS and macOS, release 0.2.11. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
 // by hand. SNav: the navigation controller, the routers, the map binding over the sMap SDK, the voice and the
 // guidance view, over SNavCore (the Rust core, snav_core.xcframework). Documentation:
 // https://open.superroute.ca/developer/snav
-let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.2.10"
+let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.2.11"
 
 let package = Package(
     name: "SNav",
@@ -21,7 +21,7 @@ let package = Package(
         .binaryTarget(
             name: "SNavCore",
             url: "\(release)/snav_core.xcframework.zip",
-            checksum: "e339d006444acfc165759f1424462932b3b364c8f8f91eb1711afde8fd576ad4"
+            checksum: "14f590ada83dedb285a50c980c2854ca1e3354b62f411c4c1a94158b69573da0"
         ),
         .target(
             name: "SNav",

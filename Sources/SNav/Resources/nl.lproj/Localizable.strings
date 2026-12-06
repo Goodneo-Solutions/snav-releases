@@ -12,6 +12,7 @@
 "snav.mute" = "Dempen";
 "snav.unmute" = "Dempen opheffen";
 "snav.exit" = "Sluiten";
+"snav.recenter" = "Terug naar mijn positie";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Bijna bij %@";
 "snav.arrived_at" = "Aangekomen: %@";

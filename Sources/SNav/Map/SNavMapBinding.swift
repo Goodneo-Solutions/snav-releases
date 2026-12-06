@@ -6,7 +6,10 @@ import Foundation
 /// - the snapped position pushed as an external source (M128, M129), the map following the course (M133);
 /// - the next maneuver's arrow (M141); the camera closer before a turn (M138);
 /// - while the progress is calm (N49, `NavOptions.power` saving) the place is pushed every second time only and the
-///   map draws at most `calmFps` frames a second.
+///   map draws at most `calmFps` frames a second;
+/// - following lost and taken back (N53, N54): sMap ends the tracking on a pan and tells it; the binding says so
+///   (`following`, `onFollowingChange`), `recenter()` follows again, and `recenterAfterS` seconds after the person's
+///   last camera move it does so by itself.
 ///
 /// Map calls are made one after another; while one is drawing, only the newest progress waits.
 @MainActor
@@ -68,7 +71,97 @@ public final class SNavMapBinding {
         await surface.setMaxFps(calm ? Self.calmFps : nil)
     }
 
-    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear }
+    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow }
+
+    // MARK: following (N53, N54)
+
+    /// The default of `recenterAfterS` (N54).
+    public nonisolated static let recenterAfterDefault = 10.0
+
+    /// The seconds of `recenterAfterS` as N54 takes them: 0 never; above 0 at least 3, at most 300; anything else
+    /// (nil, negative, not a number) the default 10.
+    public nonisolated static func recenterSeconds(_ s: Double?) -> Double {
+        guard let s, s.isFinite, s >= 0 else { return recenterAfterDefault }
+        if s == 0 { return 0 }
+        return min(300, max(3, s))
+    }
+
+    /// Whether the map follows the vehicle now (N53): false once the person moved it away (any tracking mode other
+    /// than `followCourse` while attached), true again after `recenter`.
+    public private(set) var following = true
+    private let followingSubject = PassthroughSubject<Bool, Never>()
+    /// Every change of `following` (N53).
+    public var onFollowingChange: AnyPublisher<Bool, Never> { followingSubject.eraseToAnyPublisher() }
+
+    /// The seconds after the person's last camera move, while the map does not follow, before it follows again by
+    /// itself (N54; default 10, 0 never). Set before `attach`; afterwards `setRecenterAfter`.
+    public var recenterAfterS: Double {
+        get { recenterAfter }
+        set { recenterAfter = Self.recenterSeconds(newValue) }
+    }
+    private var recenterAfter = SNavMapBinding.recenterAfterDefault
+
+    /// Runs `work` after `seconds`; answers the call that cancels it (tests give their own clock).
+    typealias Scheduler = (_ seconds: Double, _ work: @escaping @MainActor () -> Void) -> () -> Void
+    var schedule: Scheduler = { seconds, work in
+        let task = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled { work() }
+        }
+        return { task.cancel() }
+    }
+    private var cancelRecenter: (() -> Void)?
+
+    /// The seconds before the map follows again by itself from now on (N54; 0 never; normalised as
+    /// `recenterSeconds`); a count running starts again.
+    public func setRecenterAfter(_ seconds: Double?) {
+        recenterAfter = Self.recenterSeconds(seconds)
+        if !following { armRecenter() }
+    }
+
+    /// The map follows the vehicle again (N53): `followCourse` with the camera of the moment (`turnZoom` within
+    /// `turnZoomWithinM` of a turn, else `cruiseZoom`; the pitch; the bottom inset of now), easing in as sMap does.
+    /// Nothing before `attach`.
+    public func recenter() {
+        guard attached else { return }
+        setFollowing(true)
+        enqueue(.follow)
+    }
+
+    private func setFollowing(_ now: Bool) {
+        if now { disarmRecenter() } else { armRecenter() }
+        guard now != following else { return }
+        following = now
+        followingSubject.send(now)
+    }
+
+    /// The count to following again (N54) from now; none with 0.
+    private func armRecenter() {
+        disarmRecenter()
+        guard recenterAfter > 0, attached else { return }
+        cancelRecenter = schedule(recenterAfter) { [weak self] in
+            guard let self else { return }
+            self.cancelRecenter = nil
+            if !self.following { self.recenter() }
+        }
+    }
+
+    private func disarmRecenter() {
+        cancelRecenter?()
+        cancelRecenter = nil
+    }
+
+    /// sMap's tracking changes and the camera's moves (N53, N54).
+    private func watchTracking() async {
+        await surface.watchTracking({ [weak self] mode in
+            guard let self, self.attached else { return }
+            self.setFollowing(mode == "followCourse")
+        }, onMove: { [weak self] in
+            // Every move of the person's while not following starts the count again (following, the moves are sMap's).
+            guard let self, self.attached, !self.following else { return }
+            self.armRecenter()
+        })
+    }
 
     public init(surface: SNavMapSurface, nav: NavController) {
         self.surface = surface
@@ -79,6 +172,8 @@ public final class SNavMapBinding {
     public func attach() async throws {
         try await surface.startFollowing(zoom: cruiseZoom, pitch: pitch, bottomInset: bottomInset)
         attached = true
+        following = true
+        await watchTracking()
         nav.onRoute.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onArrive.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
@@ -96,6 +191,9 @@ public final class SNavMapBinding {
         attached = false
         bag.removeAll()
         queue.removeAll()
+        disarmRecenter()
+        await surface.watchTracking(nil, onMove: nil)
+        setFollowing(true)
         if calmApplied {
             calmApplied = false
             await applyCalm(false)
@@ -128,6 +226,7 @@ public final class SNavMapBinding {
         if case .pins = w { queue.removeAll { if case .pins = $0 { return true }; return false } }
         if case .inset = w { queue.removeAll { if case .inset = $0 { return true }; return false } }
         if case .alternatives = w { queue.removeAll { if case .alternatives = $0 { return true }; return false } }
+        if case .follow = w { queue.removeAll { if case .follow = $0 { return true }; return false } }
         queue.append(w)
         guard !working else { return }
         working = true
@@ -142,8 +241,13 @@ public final class SNavMapBinding {
                     case .alternatives: try await self.drawAlternatives()
                     case .clear: await self.clear()
                     case .inset:
+                        // While the map does not follow (N53) the room waits for `recenter`, which takes it.
+                        guard self.following else { break }
                         try await self.surface.startFollowing(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
                                                               bottomInset: self.bottomInset)
+                    case .follow:
+                        try await self.surface.follow(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
+                                                      bottomInset: self.bottomInset)
                     }
                 } catch {
                     self.lastError = error

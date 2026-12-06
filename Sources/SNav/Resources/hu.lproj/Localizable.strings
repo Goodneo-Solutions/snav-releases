@@ -12,6 +12,7 @@
 "snav.mute" = "Némítás";
 "snav.unmute" = "Némítás feloldása";
 "snav.exit" = "Bezárás";
+"snav.recenter" = "Vissza a pozíciómhoz";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Közeledik: %@";
 "snav.arrived_at" = "Megérkezett: %@";

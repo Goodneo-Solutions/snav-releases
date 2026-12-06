@@ -12,6 +12,7 @@
 "snav.mute" = "静音";
 "snav.unmute" = "取消静音";
 "snav.exit" = "关闭";
+"snav.recenter" = "回到我的位置";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "即将到达%@";
 "snav.arrived_at" = "已到达：%@";

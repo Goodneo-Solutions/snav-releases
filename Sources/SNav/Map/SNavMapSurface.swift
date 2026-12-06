@@ -30,11 +30,26 @@ public protocol SNavMapSurface: AnyObject {
     /// Caps how often the map draws (sMap 1.6.20 `setMaxFps`): `fps` frames a second, nil for no cap. The binding asks
     /// for `SNavMapBinding.calmFps` while the progress is calm (N49) and takes the cap away when calm ends and at `detach`.
     func setMaxFps(_ fps: Int?) async
+    /// The camera follows the course again (DESIGN N53, `SNavMapBinding.recenter`): `followCourse` with this camera,
+    /// nothing else of the map changed.
+    func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws
+    /// Tells the map's tracking changes (MAP-SDK-DESIGN M127: `onTracking` gets the mode's web name, `followCourse`
+    /// while the map follows; a pan ends tracking) and the camera's moves (`onMove`, every frame); nils stop telling
+    /// (DESIGN N53, N54). Called after `startFollowing` and before `stopFollowing`.
+    func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async
 }
 
 public extension SNavMapSurface {
     /// No cap (an app's own surface): the map draws as it does.
     func setMaxFps(_ fps: Int?) async {}
+
+    /// Following again as at the start (an app's own surface).
+    func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws {
+        try await startFollowing(zoom: zoom, pitch: pitch, bottomInset: bottomInset)
+    }
+
+    /// Nothing told (an app's own surface): the binding takes the map as always following.
+    func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async {}
 
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
         await removeLayer(id)

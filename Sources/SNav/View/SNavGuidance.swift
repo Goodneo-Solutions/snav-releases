@@ -284,6 +284,50 @@ public struct SNavExitButton: View {
     public var body: some View { SNavRoundButton(symbol: "xmark", label: texts.exit, action: action) }
 }
 
+/// The back-to-the-vehicle button of the guidance view (DESIGN N53): round as the voice button, with a navigation arrow
+/// pointing up in the route's dark blue; its name is `SNavTexts.recenter`. Shown while the map does not follow.
+public struct SNavRecenterButton: View {
+    public let texts: SNavTexts
+    public let action: () -> Void
+
+    public init(texts: SNavTexts = SNavTexts(), action: @escaping () -> Void) { self.texts = texts; self.action = action }
+
+    /// The glyph's colour, fill and outline (#1e3a8a).
+    static let color = Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)
+
+    public var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Color.white)
+                SNavRecenterArrow().fill(Self.color)
+                SNavRecenterArrow().stroke(Self.color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+            .frame(width: SNavRoundButton.size, height: SNavRoundButton.size)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .shadow(color: Color.black.opacity(0.2), radius: 3, x: 0, y: 2)
+        .accessibilityLabel(texts.recenter)
+    }
+}
+
+/// The navigation arrow of the back-to-the-vehicle button: `M22 11.5L30.5 31.5L22 27L13.5 31.5Z` in a 44 × 44 box,
+/// scaled to the frame (the Web SDK's glyph).
+struct SNavRecenterArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 44
+        let ox = rect.minX + (rect.width - 44 * k) / 2, oy = rect.minY + (rect.height - 44 * k) / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * k, y: oy + y * k) }
+        var path = Path()
+        path.move(to: p(22, 11.5))
+        path.addLine(to: p(30.5, 31.5))
+        path.addLine(to: p(22, 27))
+        path.addLine(to: p(13.5, 31.5))
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// A short chime when the speeding starts (DESIGN N32, `speedingChime`, off by default).
 enum SNavChime {
     static func play() {
