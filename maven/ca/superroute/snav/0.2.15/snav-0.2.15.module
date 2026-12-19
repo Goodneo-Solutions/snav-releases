@@ -1,0 +1,138 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ca.superroute",
+    "module": "snav",
+    "version": "0.2.15",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.52"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.15.aar",
+          "url": "snav-0.2.15.aar",
+          "size": 1729502,
+          "sha512": "6245cb8ee2efcb60e3477d2022086a31bee23b59eb12f65ce0f6d3a3248c01f4ab967110de1800f253d60adba5026ed9efbbc8539eb5656acec1c3c091e2cbe5",
+          "sha256": "3f627eaee8bbfca500c029a729b001e5af17464aad083cb9578e0277570c629e",
+          "sha1": "bebad270b5c60838593c9d389a51ac78675319b8",
+          "md5": "95ed3f6f74dabb73e5774c8d75d5ca6e"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "com.google.code.gson",
+          "module": "gson",
+          "version": {
+            "requires": "2.10.1"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.52"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.15.aar",
+          "url": "snav-0.2.15.aar",
+          "size": 1729502,
+          "sha512": "6245cb8ee2efcb60e3477d2022086a31bee23b59eb12f65ce0f6d3a3248c01f4ab967110de1800f253d60adba5026ed9efbbc8539eb5656acec1c3c091e2cbe5",
+          "sha256": "3f627eaee8bbfca500c029a729b001e5af17464aad083cb9578e0277570c629e",
+          "sha1": "bebad270b5c60838593c9d389a51ac78675319b8",
+          "md5": "95ed3f6f74dabb73e5774c8d75d5ca6e"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snav-0.2.15-sources.jar",
+          "url": "snav-0.2.15-sources.jar",
+          "size": 89031,
+          "sha512": "43ecc9e8201da579da502bb795d2ba19a25ab2eb5db53bff24ad7db053d2eae4de594412e0c7868003118a7f3dd632bdd44bf64c1ac513f24144fbb1609c553d",
+          "sha256": "fabbf0664d78e48eed2ea26ae6d13176d37a36d4488bf03a0313d1eba00904ff",
+          "sha1": "dd34ce1975346fe6826de97c81c2d3e1e8cd0e8b",
+          "md5": "1844a41b6ceef1b6296176781e1eb85e"
+        }
+      ]
+    }
+  ]
+}
