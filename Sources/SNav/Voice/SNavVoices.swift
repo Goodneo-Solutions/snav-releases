@@ -50,8 +50,14 @@ public enum SNavVoices {
         return noveltyNames.contains(first) || noveltyNames.contains(c.name)
     }
 
-    /// The clearest of `voices` for `language`, nil when none speaks it.
+    /// The clearest of `voices` for `language`, nil when none speaks it. Serbian in Latin script is read by a Croatian
+    /// voice when there is no Serbian one (Apple's systems have Croatian and no Serbian).
     public static func best(for language: String, among voices: [Candidate]) -> Candidate? {
+        if let c = bestSpeaking(language, among: voices) { return c }
+        return language == "sr-Latn" ? bestSpeaking("hr-HR", among: voices) : nil
+    }
+
+    static func bestSpeaking(_ language: String, among voices: [Candidate]) -> Candidate? {
         let usable = voices.filter { !isNovelty($0) }
         let wanted = systemLanguages(for: language).map { $0.lowercased() }
         func rank(_ c: Candidate) -> Int? {
