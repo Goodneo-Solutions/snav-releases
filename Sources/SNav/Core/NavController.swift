@@ -247,6 +247,16 @@ public final class NavController: ObservableObject {
         handle(core.tick(timeMs))
     }
 
+    /// A progress report now (DESIGN N76) — at the next tick — instead of at the end of the minute, so a command of
+    /// Superroute's back office (sNav Connect, N71) arrives with its answer at once. Call it when the app receives a
+    /// push about the route being guided: Superroute's route pushes (`route_updated` …) carry `"nav_report_now": "1"`
+    /// in their data. One report in flight is enough (the core never posts two at once); nothing when the run gives no
+    /// reports (not Superroute's route, turned off) or no run is going.
+    public func reportNow() {
+        guard !disposed else { return }
+        handle(core.reportNow())
+    }
+
     /// One motion sample (N42). Called by the controller itself on iOS while `readsMotion` is on.
     public func motion(_ sample: MotionSample) {
         guard !disposed else { return }

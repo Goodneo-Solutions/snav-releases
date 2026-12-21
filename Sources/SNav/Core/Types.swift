@@ -437,6 +437,24 @@ public struct Announcement: Decodable, Equatable, Sendable {
     public var kind: AnnouncementKind
     public var leg: Int
     public var maneuver: Int
+    /// Said after the line being said instead of cutting it (DESIGN N77): set by the core on the lines of Superroute's
+    /// back office (`say`, `restart`'s and `end`'s texts, N75).
+    public var queue: Bool
+
+    public init(text: String, kind: AnnouncementKind, leg: Int, maneuver: Int, queue: Bool = false) {
+        self.text = text; self.kind = kind; self.leg = leg; self.maneuver = maneuver; self.queue = queue
+    }
+
+    enum CodingKeys: String, CodingKey { case text, kind, leg, maneuver, queue }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        kind = try c.decode(AnnouncementKind.self, forKey: .kind)
+        leg = try c.decode(Int.self, forKey: .leg)
+        maneuver = try c.decode(Int.self, forKey: .maneuver)
+        queue = try c.decodeIfPresent(Bool.self, forKey: .queue) ?? false
+    }
 }
 
 public enum NavState: String, Codable, Sendable {

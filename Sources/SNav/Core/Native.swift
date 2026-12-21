@@ -73,6 +73,9 @@ final class SNavNative {
         return SNavNative.withText(body ?? Data()) { SNavNative.take(snav_report_answer(h, code, $0)) }
     }
 
+    /// A progress report at the next call (N76).
+    func reportNow() -> Data { SNavNative.take(snav_report_now(h)) }
+
     /// Speed cameras on or off (N57, N58).
     func setSpeedCameras(_ on: Bool) -> Data { SNavNative.take(snav_set_speed_cameras(h, on)) }
 

@@ -5,7 +5,8 @@ import STTS
 
 /// Speaks a `NavController`'s announcements (DESIGN N6) in the route's language with sTTS (`STtsSpeaker`, the Swift
 /// package `STTS`, from sNav 0.2.20): the clearest voice the device has for the language (`STtsVoices`), a newer text
-/// cutting off one still being spoken. `muted` stops it and may change at any time. sNav's speaker is sTTS's speaker
+/// cutting off one still being spoken — except a line of Superroute's back office (`Announcement.queue`, DESIGN N77),
+/// said after it. `muted` stops it and may change at any time. sNav's speaker is sTTS's speaker
 /// plus the navigation events (sTTS DESIGN T5); `stts` is that speaker, for the voice settings an app offers (the
 /// voices of a language, the user's own voice, a preview).
 ///
@@ -92,7 +93,8 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         // A second attach (the view's voice turned on again) never speaks twice.
         bag.removeAll()
         stts.attach()
-        nav.onAnnouncement.sink { [weak self] a in self?.say(a.text) }.store(in: &bag)
+        // A line of Superroute's back office (`queue`, N77) waits for the line being said; the route's own cut it.
+        nav.onAnnouncement.sink { [weak self] a in self?.say(a.text, interrupt: !a.queue) }.store(in: &bag)
         nav.onRoute.sink { [weak self] r in self?.prepare(r.language) }.store(in: &bag)
         nav.onReturnToRoute.sink { [weak self] _ in
             guard let self, self.speakReturnToRoute else { return }
@@ -125,11 +127,28 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// Speaks `text` in the route's language: now, cutting off a text still being spoken, or with `interrupt` false
     /// after it (sNav's own lines in continuous mode never cut off a maneuver).
     public func say(_ text: String, interrupt: Bool = true) {
-        guard !muted, !text.isEmpty else { return }
+        guard !muted, !text.isEmpty else { lines[text] = nil; return }
         said.append(text)
+        saidInterrupt.append(interrupt)
         if silent { return }
-        stts.say(text, language: language, interrupt: interrupt)
+        let task = stts.say(text, language: language, interrupt: interrupt)
+        lines[text] = task
     }
+
+    /// Returns once the last line given with `text` has been said (true), or at once false when it was not given to
+    /// the voice (muted, no voice, not said). The view's `end` banner leaves after it (DESIGN N78).
+    public func whenSaid(_ text: String) async -> Bool {
+        guard let task = lines[text], let u = await task.value else { return false }
+        _ = await u.done()
+        return true
+    }
+
+    /// The last line given for each text (`whenSaid`); a few at most.
+    private var lines: [String: Task<STtsUtterance?, Never>] = [:] {
+        didSet { if lines.count > 16 { lines.removeAll() } }
+    }
+    /// Whether each line of `said` cut off the line before it (tests).
+    private(set) var saidInterrupt: [Bool] = []
 
     /// The voices that may speak `language`, clearest first (a settings screen's list).
     public func voicesFor(_ language: String) async -> [STtsVoice] { await stts.voicesFor(language) }

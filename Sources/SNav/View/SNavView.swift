@@ -364,7 +364,11 @@ public struct SNavView: View {
     private var trafficOn = true
     private var followingChanged: ((Bool) -> Void)?
     private var followingHandle: SNavFollowing?
+    private var showsCommandBanner = true
+    private var commandBannerContent: ((NavConnectCommand, @escaping () -> Void) -> AnyView)?
+    private var leavesOnEnd = true
     @StateObject private var model = SNavViewModel()
+    @StateObject private var commands = SNavCommandBannerModel()
     @State private var approachFolded = false
     @State private var detent: SNavPanelDetent = .half
     /// The bottom area's height as it was last laid out (the card, the app's own, the end-of-run panel); nil before
@@ -479,6 +483,36 @@ public struct SNavView: View {
         v.exit = handler
         return v
     }
+
+    // MARK: the commands of Superroute's back office (DESIGN N78)
+
+    /// The built-in banner of a Connect command (`say`, `restart`, `end` with a text): the server's text at the top for
+    /// 8 s, closed by the driver, replaced by a newer one. On by default; false for an app that shows its own (from
+    /// `nav.onConnectCommand`). Read when the view appears.
+    public func commandBanner(_ shown: Bool = true) -> SNavView {
+        var v = self
+        v.showsCommandBanner = shown
+        return v
+    }
+
+    /// The app's own drawing of the command banner, in place of the built-in one (the timing is the view's): the
+    /// command (its `text` is the server's, in the driver's language) and a call that closes it.
+    public func commandBannerBuilder<Content: View>(@ViewBuilder _ content: @escaping (NavConnectCommand, _ dismiss: @escaping () -> Void) -> Content) -> SNavView {
+        var v = self
+        v.commandBannerContent = { AnyView(content($0, $1)) }
+        return v
+    }
+
+    /// On a Connect `end`, the view calls `onExit` once its line has been said (at most 15 s; 5 s when nothing is
+    /// said); default true. False: the app decides (`nav.onConnectCommand`, kind `end`). Read when the view appears.
+    public func exitOnEnd(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.leavesOnEnd = on
+        return v
+    }
+
+    var commandBannerShown: Bool { showsCommandBanner }
+    var exitOnEndValue: Bool { leavesOnEnd }
 
     /// Called once per run when it ended: the last stop finished and the state `arrived`. Not for a view shown on a
     /// controller already arrived; told again after a new run. Read when the view appears.
@@ -823,6 +857,13 @@ public struct SNavView: View {
                 }
                 VStack(spacing: 8) {
                     VStack(spacing: 8) {
+                        if let c = commands.shown, let text = c.text {
+                            if let commandBannerContent {
+                                commandBannerContent(c) { [commands] in commands.dismiss() }
+                            } else {
+                                SNavCommandBannerView(text: text, texts: texts) { [commands] in commands.dismiss() }
+                            }
+                        }
                         if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
                         if model.trafficNote && !g.freeDrive { SNavTrafficNoteView(text: texts.trafficReroute) }
                         if let e = model.trafficCard {
@@ -933,6 +974,14 @@ public struct SNavView: View {
             nav.setTrafficOnRoute(trafficNow)
             model.audioSession = setsAudioSession
             model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
+            commands.enabled = showsCommandBanner
+            commands.exitOnEnd = leavesOnEnd
+            commands.exit = exit
+            commands.waitSaid = { [weak model] text in
+                guard let model, model.voiceOn, let speaker = model.speaker else { return false }
+                return await speaker.whenSaid(text)
+            }
+            commands.attach(nav)
             keepCorridor()
         }
         .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
@@ -950,7 +999,7 @@ public struct SNavView: View {
             if on != model.voiceOn { model.setVoice(on) }
         }
         .onReceive(nav.$route) { _ in keepCorridor() }
-        .onDisappear { model.disappear() }
+        .onDisappear { model.disappear(); commands.detach() }
         .onChange(of: model.leftTick) { _ in
             // The driver drove away from the place: the panel folds so the map and the prompt show (every platform).
             if !nav.awaiting.isEmpty { detent = .folded }
@@ -1426,6 +1475,18 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.settingsButton(newValue) }
     }
 
+    /// The built-in banner of a Connect command (`SNavView.commandBanner`, DESIGN N78); default true.
+    public var commandBanner: Bool {
+        get { rootView.commandBannerShown }
+        set { rootView = rootView.commandBanner(newValue) }
+    }
+
+    /// Leave through `onExit` after a Connect `end` (`SNavView.exitOnEnd`, DESIGN N78); default true.
+    public var exitOnEnd: Bool {
+        get { rootView.exitOnEndValue }
+        set { rootView = rootView.exitOnEnd(newValue) }
+    }
+
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
     public var trafficOnRouteAllowed: Bool {
         get { rootView.trafficOnRouteAllowedValue }
@@ -1530,6 +1591,18 @@ public final class SNavNSView: NSHostingView<SNavView> {
         set { rootView = rootView.settingsButton(newValue) }
     }
 
+    /// The built-in banner of a Connect command (`SNavView.commandBanner`, DESIGN N78); default true.
+    public var commandBanner: Bool {
+        get { rootView.commandBannerShown }
+        set { rootView = rootView.commandBanner(newValue) }
+    }
+
+    /// Leave through `onExit` after a Connect `end` (`SNavView.exitOnEnd`, DESIGN N78); default true.
+    public var exitOnEnd: Bool {
+        get { rootView.exitOnEndValue }
+        set { rootView = rootView.exitOnEnd(newValue) }
+    }
+
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
     public var trafficOnRouteAllowed: Bool {
         get { rootView.trafficOnRouteAllowedValue }
@@ -1629,6 +1702,18 @@ public final class SNavViewController: NSHostingController<SNavView> {
     public var settingsButton: Bool {
         get { rootView.settingsButtonShown }
         set { rootView = rootView.settingsButton(newValue) }
+    }
+
+    /// The built-in banner of a Connect command (`SNavView.commandBanner`, DESIGN N78); default true.
+    public var commandBanner: Bool {
+        get { rootView.commandBannerShown }
+        set { rootView = rootView.commandBanner(newValue) }
+    }
+
+    /// Leave through `onExit` after a Connect `end` (`SNavView.exitOnEnd`, DESIGN N78); default true.
+    public var exitOnEnd: Bool {
+        get { rootView.exitOnEndValue }
+        set { rootView = rootView.exitOnEnd(newValue) }
     }
 
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
