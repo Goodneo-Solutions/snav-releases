@@ -1,9 +1,12 @@
 import AVFoundation
 import Foundation
+import STTS
 
 /// Chooses the clearest system voice for a navigation language (DESIGN N15; product owner rule: never the first one
-/// listed). Voices of the language's own region first, then any region of the language; among them premium before
-/// enhanced before default quality; novelty and personal voices never.
+/// listed). Since sNav 0.2.20 the choice is sTTS's (`STtsVoices`, the same rules on every platform: the language's own
+/// region first, then quality; novelty voices never); this type keeps sNav 0.2.19's calls over it. Personal voices are
+/// still never chosen here, as in 0.2.19.
+@available(*, deprecated, message: "use STtsVoices (sTTS), or SNavSpeaker.voicesFor / preferVoice")
 public enum SNavVoices {
     /// A voice as the choice sees it (`AVSpeechSynthesisVoice`'s fields), so the rule can be tested.
     public struct Candidate: Equatable {
@@ -22,9 +25,23 @@ public enum SNavVoices {
             self.identifier = identifier; self.name = name; self.language = language; self.quality = quality
             self.novelty = novelty; self.personal = personal
         }
+
+        /// The candidate as sTTS's voice.
+        var stts: STtsVoice {
+            let q: STtsVoiceQuality
+            switch quality {
+            case .default: q = .normal
+            case .enhanced: q = .high
+            case .premium: q = .veryHigh
+            }
+            var f: Set<String> = []
+            if novelty { f.insert("novelty") }
+            if personal { f.insert("personal") }
+            return STtsVoice(identifier: identifier, name: name, locale: language, quality: q, features: f)
+        }
     }
 
-    /// Voices made for fun or effect: never chosen, whatever their quality.
+    /// Voices made for fun or effect: never chosen, whatever their quality (sTTS's list holds these and more).
     public static let noveltyNames: Set<String> = [
         "Eddy", "Flo", "Grandma", "Grandpa", "Reed", "Rocko", "Sandy", "Shelley", "Albert", "Bad News", "Bells", "Boing",
         "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
@@ -42,39 +59,12 @@ public enum SNavVoices {
         }
     }
 
-    static func base(_ tag: String) -> String { String(tag.split(separator: "-").first ?? Substring(tag)).lowercased() }
-
-    static func isNovelty(_ c: Candidate) -> Bool {
-        if c.novelty || c.personal { return true }
-        let first = c.name.components(separatedBy: " (").first ?? c.name
-        return noveltyNames.contains(first) || noveltyNames.contains(c.name)
-    }
-
-    /// The clearest of `voices` for `language`, nil when none speaks it. Serbian in Latin script is read by a Croatian
-    /// voice when there is no Serbian one (Apple's systems have Croatian and no Serbian).
+    /// The clearest of `voices` for `language` (`STtsVoices.choose`), nil when none speaks it. Serbian in Latin script
+    /// is read by a Croatian voice when there is no Serbian one.
     public static func best(for language: String, among voices: [Candidate]) -> Candidate? {
-        if let c = bestSpeaking(language, among: voices) { return c }
-        return language == "sr-Latn" ? bestSpeaking("hr-HR", among: voices) : nil
-    }
-
-    static func bestSpeaking(_ language: String, among voices: [Candidate]) -> Candidate? {
-        let usable = voices.filter { !isNovelty($0) }
-        let wanted = systemLanguages(for: language).map { $0.lowercased() }
-        func rank(_ c: Candidate) -> Int? {
-            let l = c.language.lowercased()
-            if let i = wanted.firstIndex(of: l) { return i }
-            // Same language, another region (pt-BR for pt-PT only when no pt-PT voice is there).
-            if base(l) == base(language == "sr-Latn" ? "sr" : language) { return wanted.count }
-            return nil
-        }
-        return usable
-            .compactMap { c in rank(c).map { (c, $0) } }
-            .sorted { a, b in
-                if a.1 != b.1 { return a.1 < b.1 }
-                if a.0.quality != b.0.quality { return a.0.quality > b.0.quality }
-                return a.0.name < b.0.name
-            }
-            .first?.0
+        let usable = voices.filter { !$0.personal && !noveltyNames.contains($0.name) }
+        guard let v = STtsVoices.choose(usable.map(\.stts), for: language) else { return nil }
+        return usable.first { $0.identifier == v.identifier }
     }
 
     /// The system's voices as candidates.

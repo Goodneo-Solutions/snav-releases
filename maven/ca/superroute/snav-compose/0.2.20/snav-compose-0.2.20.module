@@ -1,0 +1,138 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ca.superroute",
+    "module": "snav-compose",
+    "version": "0.2.20",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "snav",
+          "version": {
+            "requires": "0.2.20"
+          }
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.10.4"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-compose",
+          "version": {
+            "requires": "2.10.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-compose-0.2.20.aar",
+          "url": "snav-compose-0.2.20.aar",
+          "size": 27755,
+          "sha512": "0e86ba36dae4ab02fced6012cc76cad870bb2b8e13a09d0b11a518c296f6a0090fd97bdb7d699ce262050b8f47044839d35b497fd4201839b5fa82e3fb9ca01a",
+          "sha256": "8de8bbba160061ab0e5fd0c1d3263b62b256b777436acb03ba43aae8c80e7e8d",
+          "sha1": "65d2d29a4b07bddd7c2181f65e74b3f0dd83adb3",
+          "md5": "5198140de1a102e544def21f5463fb69"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "snav",
+          "version": {
+            "requires": "0.2.20"
+          }
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.10.4"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-compose",
+          "version": {
+            "requires": "2.10.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-compose-0.2.20.aar",
+          "url": "snav-compose-0.2.20.aar",
+          "size": 27755,
+          "sha512": "0e86ba36dae4ab02fced6012cc76cad870bb2b8e13a09d0b11a518c296f6a0090fd97bdb7d699ce262050b8f47044839d35b497fd4201839b5fa82e3fb9ca01a",
+          "sha256": "8de8bbba160061ab0e5fd0c1d3263b62b256b777436acb03ba43aae8c80e7e8d",
+          "sha1": "65d2d29a4b07bddd7c2181f65e74b3f0dd83adb3",
+          "md5": "5198140de1a102e544def21f5463fb69"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snav-compose-0.2.20-sources.jar",
+          "url": "snav-compose-0.2.20-sources.jar",
+          "size": 5309,
+          "sha512": "cd5246de170b4b264d027f54b0f4c51541f4984115a9aa75ac088f7ccff7aa84a52df0b3ddb47b0f53486efa730904f2b67093446f13a77db43b58e036366d57",
+          "sha256": "446f9b40f00f1e36176ced2f69cc13a0d659286d0110ded810c06999ccc2b55f",
+          "sha1": "fc57db027b0b219fdf82ff69e8c0804b1672451c",
+          "md5": "64f7432e4296027fbe6cb8fadaf313cb"
+        }
+      ]
+    }
+  ]
+}

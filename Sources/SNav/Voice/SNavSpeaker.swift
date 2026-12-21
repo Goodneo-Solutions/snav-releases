@@ -1,29 +1,56 @@
 import AVFoundation
 import Combine
 import Foundation
+import STTS
 
-/// Speaks a `NavController`'s announcements (DESIGN N6) in the route's language with the system's text-to-speech and
-/// the clearest voice for it (`SNavVoices`); a newer text cuts off one still being spoken. `muted` stops it and may
-/// change at any time.
+/// Speaks a `NavController`'s announcements (DESIGN N6) in the route's language with sTTS (`STtsSpeaker`, the Swift
+/// package `STTS`, from sNav 0.2.20): the clearest voice the device has for the language (`STtsVoices`), a newer text
+/// cutting off one still being spoken. `muted` stops it and may change at any time. sNav's speaker is sTTS's speaker
+/// plus the navigation events (sTTS DESIGN T5); `stts` is that speaker, for the voice settings an app offers (the
+/// voices of a language, the user's own voice, a preview).
 ///
-/// On iOS, with `audioSession` on (the default), the speaker sets the app's audio session for each line
-/// (`SNavAudioSessionRule`): the playback category (speech goes on with the ring switch on silent, with the screen
-/// locked and with another app in front — the app needs the `audio` background mode for the last two, N12), other
-/// audio lowered while a line is spoken, and the session given back when the last line ended or was cut off, so music
-/// returns to its volume. With `audioSession` off the session is left as the app set it (an app that plays audio of
-/// its own and manages its session). macOS has no audio session.
+/// On iOS, with `audioSession` on (the default), the speaker's engine sets the app's audio session for each line
+/// (sTTS's `navigation` purpose, exactly sNav 0.2.19's session): the playback category in the `.voicePrompt` mode
+/// (speech goes on with the ring switch on silent, with the screen locked and with another app in front — the app
+/// needs the `audio` background mode for the last two, N12), other audio lowered while a line is spoken, and the
+/// session given back when the last line ended or was cut off, so music returns to its volume. With `audioSession` off
+/// the session is left as the app set it (an app that plays audio of its own and manages its session). macOS has no
+/// audio session.
 @MainActor
 public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     public let nav: NavController
+    /// sTTS's speaker that says the lines: its engine (`stts.tts`, rate, pitch, volume), the voices of a language
+    /// (`voicesFor`), the user's own voice (`preferVoice`), a preview (`preview`).
+    public let stts: STtsSpeaker
     /// Nothing is spoken while muted. Muting also stops the line being spoken and drops what is queued.
-    public var muted = false {
-        didSet { if muted, !oldValue { synthesizer.stopSpeaking(at: .immediate) } }
+    public var muted: Bool {
+        get { stts.muted }
+        set { stts.muted = newValue }
     }
-    /// iOS: sNav sets the audio session for each line and gives it back after (see the class).
+    /// iOS: the speaker's engine sets the audio session for each line and gives it back after (see the class).
     public let audioSession: Bool
-    private var session: SNavAudioSessionRule
-    /// Speech rate (AVSpeechUtterance's), the system's default when nil.
-    public var rate: Float?
+    /// Speech rate in `AVSpeechUtterance.rate`'s scale as up to sNav 0.2.19 (0.5 the system's default, 1 the fastest),
+    /// the system's default when nil. Kept for the apps that set it; it sets `speechRate`, sTTS's scale, so a value
+    /// gives the same speed as before: `speechRate` = `rate` / 0.5 (`AVSpeechUtteranceDefaultSpeechRate`) up to the
+    /// default, then 1 + (`rate` − 0.5) / 0.5 up to the fastest — that is 2 × `rate` (0.5 → 1, 1 → 2); a rate below
+    /// 0.25 is spoken at 0.25 (sTTS's slowest, 0.5). Reads back the clamped value.
+    @available(*, deprecated, message: "use speechRate (sTTS's scale: 1 the normal speed, 0.5 … 2); speechRate = 2 × rate")
+    public var rate: Float? {
+        get { rateGiven ? Float(Self.appleRate(stts.tts.rate)) : nil }
+        set {
+            rateGiven = newValue != nil
+            stts.tts.rate = newValue.map { Self.sttsRate(Double($0)) } ?? STtsRange.normalRate
+        }
+    }
+    private var rateGiven = false
+    /// The speed of the lines, sTTS's scale (DESIGN T6 of sTTS): 1 the system's normal speed, 0.5 … 2, clamped.
+    public var speechRate: Double {
+        get { stts.tts.rate }
+        set {
+            stts.tts.rate = newValue
+            rateGiven = true
+        }
+    }
     /// Speak "Return to the route" (sNav's own line, in the route's language, after the text being spoken) when the
     /// vehicle is off the route with no connection (DESIGN N34).
     public var speakReturnToRoute = true
@@ -35,65 +62,64 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// "Slow traffic ahead" by the event's kind, at 2 km and again at 500 m, after the text being spoken. Only while
     /// live traffic is on (`NavController.trafficOnRoute`); default true.
     public var trafficVoice = true
-    public private(set) var voice: AVSpeechSynthesisVoice?
+    /// The system voice of the route's language, as chosen for its lines (nil until it is chosen, or when the device
+    /// has none).
+    public var voice: AVSpeechSynthesisVoice? {
+        stts.voiceFor(language).flatMap { AVSpeechSynthesisVoice(identifier: $0.identifier) }
+    }
 
-    private let synthesizer = AVSpeechSynthesizer()
-    /// The clearest voice of each language, found off the main thread (listing the system's voices can take long the
-    /// first time).
-    private var chosen: [String: AVSpeechSynthesisVoice] = [:]
-    private var choosing: Set<String> = []
     private var bag = Set<AnyCancellable>()
     /// The lines given to the voice, in order (tests).
     private(set) var said: [String] = []
     /// Lines recorded, never spoken (tests).
     var silent = false
 
-    /// `audioSession` false: the audio session is the app's, sNav never sets, activates or gives it back.
-    public init(nav: NavController, audioSession: Bool = true) {
+    /// `audioSession` false: the audio session is the app's, sNav never sets, activates or gives it back. `tts`: the
+    /// engine, by default a system engine of sNav's own (`STtsEngine()`; its settings never change an app's other
+    /// engines', sTTS DESIGN T3).
+    public init(nav: NavController, audioSession: Bool = true, tts: STts? = nil) {
         self.nav = nav
         self.audioSession = audioSession
-        session = SNavAudioSessionRule(enabled: audioSession)
+        stts = STtsSpeaker(tts: tts, language: nav.route?.language ?? "en-US", purpose: .navigation,
+                           audioSession: audioSession)
         super.init()
-        synthesizer.delegate = self
     }
+
+    /// The route's language (the language of every line).
+    private var language: String { nav.route?.language ?? "en-US" }
 
     public func attach() {
         // A second attach (the view's voice turned on again) never speaks twice.
         bag.removeAll()
+        stts.attach()
         nav.onAnnouncement.sink { [weak self] a in self?.say(a.text) }.store(in: &bag)
         nav.onRoute.sink { [weak self] r in self?.prepare(r.language) }.store(in: &bag)
         nav.onReturnToRoute.sink { [weak self] _ in
             guard let self, self.speakReturnToRoute else { return }
-            self.say(SNavTexts(language: self.nav.route?.language ?? "en-US").returnToRoute, interrupt: false)
+            self.say(SNavTexts(language: self.language).returnToRoute, interrupt: false)
         }.store(in: &bag)
         nav.onSpeedCameraAhead.sink { [weak self] c in
             guard let self, self.speedCameraVoice else { return }
-            let t = SNavTexts(language: self.nav.route?.language ?? "en-US")
+            let t = SNavTexts(language: self.language)
             self.say(t.speedCameraLine(c, miles: self.nav.units == "miles"), interrupt: false)
         }.store(in: &bag)
         nav.onTrafficAhead.sink { [weak self] t in
             guard let self, self.trafficVoice, self.nav.trafficOnRoute else { return }
-            self.say(SNavTexts(language: self.nav.route?.language ?? "en-US").trafficLine(kind: t.kind), interrupt: false)
+            self.say(SNavTexts(language: self.language).trafficLine(kind: t.kind), interrupt: false)
         }.store(in: &bag)
         prepare(nav.route?.language ?? navLanguageForDevice())
     }
 
-    /// Finds the clearest voice for `language` ahead of the first text.
+    /// Finds the clearest voice for `language` ahead of the first text (off the main thread: listing the system's
+    /// voices can take long the first time).
     public func prepare(_ language: String) {
-        guard chosen[language] == nil, !choosing.contains(language) else { return }
-        choosing.insert(language)
-        Task { [weak self] in
-            let id = await Task.detached(priority: .utility) { SNavVoices.voice(for: language)?.identifier }.value
-            guard let self else { return }
-            self.choosing.remove(language)
-            if let id, let v = AVSpeechSynthesisVoice(identifier: id) { self.chosen[language] = v }
-        }
+        let s = stts
+        Task { await s.prepare(language) }
     }
 
     public func detach() {
         bag.removeAll()
-        synthesizer.stopSpeaking(at: .immediate)
-        lineEnded(stillSpeaking: false)
+        stts.detach()
     }
 
     /// Speaks `text` in the route's language: now, cutting off a text still being spoken, or with `interrupt` false
@@ -102,83 +128,43 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         guard !muted, !text.isEmpty else { return }
         said.append(text)
         if silent { return }
-        let lang = nav.route?.language ?? "en-US"
-        prepare(lang)
-        // Until the clearest voice is found (listing the voices can hold the thread for long the first time): the
-        // default voice when the route speaks the device's language, else the system's voice for the language.
-        if let v = chosen[lang] {
-            voice = v
-        } else if SNavVoices.base(lang) == SNavVoices.base(Locale.preferredLanguages.first ?? "") {
-            voice = nil
-        } else {
-            voice = AVSpeechSynthesisVoice(language: SNavVoices.systemLanguages(for: lang).first)
-        }
-        let u = AVSpeechUtterance(string: text)
-        u.voice = voice
-        if let rate { u.rate = rate }
-        if interrupt, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
-        if session.lineStarts() { SNavAudioSessionRule.activate() }
-        synthesizer.speak(u)
+        stts.say(text, language: language, interrupt: interrupt)
     }
 
-    /// A line ended or was cut off: the session is given back once nothing more is being spoken or queued.
-    private func lineEnded(stillSpeaking: Bool) {
-        if session.lineEnded(stillSpeaking: stillSpeaking) { SNavAudioSessionRule.deactivate() }
+    /// The voices that may speak `language`, clearest first (a settings screen's list).
+    public func voicesFor(_ language: String) async -> [STtsVoice] { await stts.voicesFor(language) }
+
+    /// Speaks `language` with `voice` (the user's choice; the app keeps it and passes it again at the next start); nil:
+    /// the clearest again.
+    public func preferVoice(_ language: String, _ voice: STtsVoice?) { stts.preferVoice(language, voice) }
+
+    /// Lets the user hear `language`'s voice (the speaker's, or `voice`) say `text` (by default a sample sentence),
+    /// even while muted; nil when the device has no voice for the language.
+    @discardableResult
+    public func preview(_ language: String, voice: STtsVoice? = nil, text: String? = nil) async -> STtsUtterance? {
+        await stts.preview(language, voice: voice, text: text)
     }
 
-    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.lineEnded(stillSpeaking: self.synthesizer.isSpeaking) }
+    /// `AVSpeechUtterance.rate` (the system's scale) of an sTTS rate, as sTTS gives it to the system (DESIGN T6).
+    static func appleRate(_ rate: Double) -> Double {
+        Double(STtsRange.appleRate(rate, defaultRate: Double(AVSpeechUtteranceDefaultSpeechRate),
+                                   maximumRate: Double(AVSpeechUtteranceMaximumSpeechRate)))
     }
 
-    /// A line cut off (muted, a newer instruction, `detach`): as one that ended — up to 0.2.6 a line cut off by
-    /// `muted` left the other audio lowered until the next line ended.
-    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.lineEnded(stillSpeaking: self.synthesizer.isSpeaking) }
-    }
-}
-
-/// What the speaker does with the app's audio session (iOS), decided without the session so it can be checked: which
-/// session it asks for, when it activates it and when it gives it back.
-struct SNavAudioSessionRule: Equatable {
-    /// False (`SNavSpeaker(audioSession: false)`): the session is the app's; nothing is ever set, activated or given
-    /// back.
-    let enabled: Bool
-    /// The session is held for a line being spoken.
-    private(set) var active = false
-
-    init(enabled: Bool) { self.enabled = enabled }
-
-    /// A line is about to be spoken: true when the session is to be set and activated (each line; setting it again
-    /// is cheap and takes it back after another part of the app changed it).
-    mutating func lineStarts() -> Bool {
-        guard enabled else { return false }
-        active = true
-        return true
+    /// The sTTS rate of an `AVSpeechUtterance.rate` (sNav 0.2.19's `rate`): the inverse of `appleRate`, clamped to
+    /// sTTS's range.
+    static func sttsRate(_ apple: Double) -> Double {
+        let d = Double(AVSpeechUtteranceDefaultSpeechRate), m = Double(AVSpeechUtteranceMaximumSpeechRate)
+        guard !apple.isNaN else { return STtsRange.normalRate }
+        let r = apple <= d ? apple / d : 1 + (apple - d) / (m - d) * (STtsRange.maxRate - 1)
+        return STtsRange.clampRate(r)
     }
 
-    /// A line ended or was cut off; `stillSpeaking`: another one is being spoken or queued. True when the session is
-    /// to be given back: only one sNav activated, and only after the last line.
-    mutating func lineEnded(stillSpeaking: Bool) -> Bool {
-        guard enabled, active, !stillSpeaking else { return false }
-        active = false
-        return true
-    }
+    /// Up to sNav 0.2.19 the speaker was its synthesizer's delegate; sTTS's engine is now. Does nothing.
+    @available(*, deprecated, message: "sTTS's engine speaks the lines; STtsSpeaker.tts.onEvent gives their ends")
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {}
 
-    /// The session asked for: playback (heard with the ring switch on silent and, with the app's `audio` background
-    /// mode, with the screen locked), the mode of spoken prompts, other audio lowered while a line is spoken and
-    /// spoken audio of other apps (a podcast, an audio book) paused instead of talked over.
-    static func activate() {
-        #if os(iOS)
-        let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-        try? s.setActive(true)
-        #endif
-    }
-
-    /// Given back with the others told, so they return to their volume or resume.
-    static func deactivate() {
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        #endif
-    }
+    /// Up to sNav 0.2.19 the speaker was its synthesizer's delegate; sTTS's engine is now. Does nothing.
+    @available(*, deprecated, message: "sTTS's engine speaks the lines; STtsSpeaker.tts.onEvent gives their ends")
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {}
 }
