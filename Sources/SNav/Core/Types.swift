@@ -626,8 +626,33 @@ public enum NavEvent: Equatable, Sendable {
     case speedCameraPassed(NavCameraKind)
     /// A traffic event on the route came within 2000 m, then 500 m (DESIGN N63; only with live traffic on).
     case trafficAhead(NavTrafficAlert)
+    /// sNav Connect (DESIGN N71–N75): a command of Superroute's back office from the answer to a progress report, as
+    /// it is applied (before the announcement, the new route or the end it leads to). Once per command id.
+    case connect(NavConnectCommand)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
+}
+
+/// A command of Superroute's back office (sNav Connect, DESIGN N71–N75), from the answer to a progress report. The
+/// SDK applies it itself — `restart` asks the run left again, `say` speaks `text`, `interval` reports faster for a
+/// while, `end` ends the guidance (state `idle`, after `text`) — and gives it here so the app can show a banner or,
+/// on `end`, leave the navigation screen.
+public struct NavConnectCommand: Decodable, Equatable, Sendable {
+    public let id: String
+    /// `restart`, `say`, `interval` or `end`.
+    public let kind: String
+    /// The text said (`restart`: once the new route is there; `say`; `end`), in the driver's language.
+    public let text: String?
+    /// `interval`: a report every this many seconds (5–60) …
+    public let seconds: Double?
+    /// … for this many seconds.
+    public let forS: Double?
+
+    public init(id: String, kind: String, text: String? = nil, seconds: Double? = nil, forS: Double? = nil) {
+        self.id = id; self.kind = kind; self.text = text; self.seconds = seconds; self.forS = forS
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, text, seconds, forS = "for_s" }
 }
 
 extension NavEvent: Decodable {
@@ -636,7 +661,7 @@ extension NavEvent: Decodable {
         case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
         case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m", distanceM = "distance_m"
         case limitKph = "limit_kph", speedKph = "speed_kph", online, bearingDeg = "bearing_deg", routes, body, samples, kind
-        case title, delayS = "delay_s", thresholdM = "threshold_m"
+        case title, delayS = "delay_s", thresholdM = "threshold_m", command
     }
 
     public init(from decoder: Decoder) throws {
@@ -674,6 +699,7 @@ extension NavEvent: Decodable {
                                         body: (try? c.decodeIfPresent(JSONValue.self, forKey: .body)) ?? .object([:])))
         case "probe": self = .probe((try? c.decodeIfPresent([ProbeSample].self, forKey: .samples)) ?? [])
         case "report": self = .report(try c.decode(JSONValue.self, forKey: .body))
+        case "connect": self = .connect(try c.decode(NavConnectCommand.self, forKey: .command))
         case "speed_camera_ahead":
             self = .speedCameraAhead(NavCamera(kind: try c.decode(NavCameraKind.self, forKey: .kind),
                                                limitKph: (try? c.decodeIfPresent(Double.self, forKey: .limitKph)) ?? nil,

@@ -23,6 +23,23 @@ public extension NavRouter {
     func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? { nil }
 }
 
+/// sNav Connect (DESIGN N71–N75): a router that posts the progress reports and gives their answer back whole, so the
+/// controller applies the commands of Superroute's back office in it. With such a router the reports carry
+/// `connect: 1`, the speech `language` and the `acks`; `sendProgress` is then not called.
+public protocol NavConnectSink: AnyObject {
+    /// Posts the report (N47) and answers its HTTP status and body; status 0 when no answer came. Never throws.
+    func postProgress(_ body: JSONValue) async -> NavProgressAnswer
+}
+
+/// The answer to a progress report: its HTTP status (0: none came — a network failure, a timeout) and its body.
+public struct NavProgressAnswer: Equatable, Sendable {
+    public var status: Int
+    public var body: Data?
+    public init(status: Int, body: Data? = nil) { self.status = status; self.body = body }
+    /// No answer came.
+    public static let none = NavProgressAnswer(status: 0)
+}
+
 /// Posts JSON and reads the answer as the routers do: the body of a 200, else a `NavRouteError` with the status and
 /// the server's own message (`serverMessage`).
 enum NavHTTP {
@@ -86,7 +103,7 @@ enum NavHTTP {
 /// Superroute's `POST {apiBase}/v1/driver/routes/{routeId}/navigation` with the driver's token (the driver apps'
 /// router, DESIGN §4). The body is the event's `superroute_body`. Progress reports (N47) go to
 /// `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (`progressURL` replaces it).
-public final class SuperrouteDriverRouter: NavRouter {
+public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     public let apiBase: URL
     public let routeId: Int64
     private let token: () async throws -> String
@@ -135,6 +152,22 @@ public final class SuperrouteDriverRouter: NavRouter {
             return e.status == 404 ? false : nil
         } catch {
             return nil
+        }
+    }
+
+    /// sNav Connect (N71): the report posted to `progressURL`, its answer whole (status 0 when none came).
+    public func postProgress(_ body: JSONValue) async -> NavProgressAnswer {
+        do {
+            var req = URLRequest(url: progressURL, timeoutInterval: timeout)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+            req.httpBody = try body.jsonData()
+            let (data, response) = try await session.data(for: req)
+            return NavProgressAnswer(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+        } catch {
+            return .none
         }
     }
 }
@@ -279,5 +312,30 @@ public final class RecordedRouter: NavRouter, @unchecked Sendable {
         let n: Int = lock.withLock { kept.append(need); return kept.count }
         guard let last = answers.last else { throw NavRouteError("no recorded answer") }
         return n <= answers.count ? answers[n - 1] : last
+    }
+}
+
+/// A `RecordedRouter` that speaks sNav Connect (DESIGN N71; example apps, tests): it takes the reports as
+/// `RecordedRouter` does and answers each with `connectAnswers` in turn (then `connectAnswer`), as Superroute would.
+public final class RecordedConnectRouter: NavRouter, NavConnectSink, @unchecked Sendable {
+    public let recorded: RecordedRouter
+    private let lock = NSLock()
+    /// The answers to the next reports, in turn; once they run out, `connectAnswer`.
+    public var connectAnswers: [NavProgressAnswer] = []
+    public var connectAnswer = NavProgressAnswer(status: 200, body: Data(#"{"accepted":1,"progress":true}"#.utf8))
+    /// Answers the reports instead, when set (a test that answers late, or by what a report carries).
+    public var respond: ((JSONValue) async -> NavProgressAnswer)?
+    public init(_ answers: [Data]) { recorded = RecordedRouter(answers) }
+
+    public var requests: [NeedRoute] { recorded.requests }
+    public var progressReports: [JSONValue] { recorded.progressReports }
+    public func fetch(_ need: NeedRoute) async throws -> Data { try await recorded.fetch(need) }
+    public func fetchMatch(_ need: NeedMatch) async throws -> Data { try await recorded.fetchMatch(need) }
+    public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? { try await recorded.sendProbes(samples) }
+
+    public func postProgress(_ body: JSONValue) async -> NavProgressAnswer {
+        _ = try? await recorded.sendProgress(body)
+        if let respond { return await respond(body) }
+        return lock.withLock { connectAnswers.isEmpty ? connectAnswer : connectAnswers.removeFirst() }
     }
 }

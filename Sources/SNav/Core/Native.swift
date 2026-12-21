@@ -66,6 +66,13 @@ final class SNavNative {
     /// No progress report until the next start (N47).
     func reportsOff() -> Data { SNavNative.take(snav_reports_off(h)) }
 
+    /// The answer to a progress report (N47, N71): its HTTP status (0: none came) and body; 200 applies its
+    /// `commands` (sNav Connect).
+    func reportAnswer(_ status: Int, _ body: Data?) -> Data {
+        let code = UInt16(clamping: max(0, status))
+        return SNavNative.withText(body ?? Data()) { SNavNative.take(snav_report_answer(h, code, $0)) }
+    }
+
     /// Speed cameras on or off (N57, N58).
     func setSpeedCameras(_ on: Bool) -> Data { SNavNative.take(snav_set_speed_cameras(h, on)) }
 

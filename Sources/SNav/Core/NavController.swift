@@ -94,7 +94,13 @@ public final class NavController: ObservableObject {
     public init(router: NavRouter, options: NavOptions = NavOptions()) throws {
         self.router = router
         self.options = options
-        guard let core = SNavNative(options: try JSONEncoder().encode(options)) else {
+        // sNav Connect (N71): the reports carry `connect`, `language` and `acks` only when the router reads the answers.
+        var json = try JSONEncoder().encode(options)
+        if router is NavConnectSink, var o = try JSONSerialization.jsonObject(with: json) as? [String: Any] {
+            o["connect"] = true
+            json = try JSONSerialization.data(withJSONObject: o)
+        }
+        guard let core = SNavNative(options: json) else {
             throw NavRouteError("sNav: the options cannot be read")
         }
         self.core = core
@@ -142,6 +148,11 @@ public final class NavController: ObservableObject {
     /// A progress report for Superroute (N47): its body, as the router posts it (`NavRouter.sendProgress`). Only while
     /// guiding a route of Superroute's driver endpoint.
     public var onReport: AnyPublisher<JSONValue, Never> { pick { if case .report(let b) = $0 { return b }; return nil } }
+    /// sNav Connect (DESIGN N71–N75): each command of Superroute's back office as it is applied, once per id — with a
+    /// router that is a `NavConnectSink` (`SuperrouteDriverRouter`). The SDK applies it itself (`restart`: the run
+    /// left asked again; `say`: spoken; `interval`: faster reports; `end`: the guidance ends, state `idle`); the app
+    /// may show a banner, and on `end` leave the navigation screen.
+    public var onConnectCommand: AnyPublisher<NavConnectCommand, Never> { pick { if case .connect(let c) = $0 { return c }; return nil } }
     /// A speed camera within `NavOptions.cameraWarnM` (N57): once per camera, only with speed cameras on.
     public var onSpeedCameraAhead: AnyPublisher<NavCamera, Never> { pick { if case .speedCameraAhead(let c) = $0 { return c }; return nil } }
     /// The camera last shown is passed or no longer ahead (N57).
@@ -500,7 +511,7 @@ public final class NavController: ObservableObject {
                 send(samples)
             case .report(let body):
                 sendReport(body)
-            case .announcement, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .unknown:
+            case .announcement, .connect, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .unknown:
                 break
             }
             // The stops' states before the event goes out, so a subscriber reads them as the event left them.
@@ -524,6 +535,17 @@ public final class NavController: ObservableObject {
         let router = self.router
         let of = run
         let key = UUID()
+        // sNav Connect (N71): the answer whole to the core — the acks it confirms, the commands it carries, 404 and
+        // `progress: false` as before; an answer of an earlier run is dropped.
+        if let sink = router as? NavConnectSink {
+            reporting[key] = Task { [weak self] in
+                let answer = await sink.postProgress(body)
+                guard let self else { return }
+                self.reporting[key] = nil
+                if !self.disposed, of == self.run { self.handle(self.core.reportAnswer(answer.status, answer.body)) }
+            }
+            return
+        }
         reporting[key] = Task { [weak self] in
             let wanted = try? await router.sendProgress(body)
             guard let self else { return }
