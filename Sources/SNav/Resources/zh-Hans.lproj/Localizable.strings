@@ -57,3 +57,17 @@
 "snav.car.skipped" = "已跳过";
 "snav.car.at_stop" = "已到站";
 "snav.car.close" = "关闭";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "前方有测速摄像头";
+"snav.speed_camera_ahead_limit" = "前方有测速摄像头，限速%d";
+"snav.average_speed_check" = "区间测速";
+"snav.average_speed_check_end" = "区间测速结束";
+"snav.red_light_camera_ahead" = "前方有闯红灯拍照";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "前方发生事故";
+"snav.traffic_closed_ahead" = "前方道路封闭";
+"snav.traffic_works_ahead" = "前方道路施工";
+"snav.traffic_slow_ahead" = "前方交通缓慢";
+"snav.traffic_reroute" = "更快路线：前方路况拥堵";

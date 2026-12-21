@@ -279,10 +279,17 @@ public struct NavLeg: Decodable, Equatable, Sendable {
     public var speedLimits: [NavStretch] = []
     /// Tunnels along the shape (N33): stretches of shape indices.
     public var tunnels: [NavStretch] = []
+    /// Live traffic along the shape (DESIGN N62): stretches with their level, nil where unknown; empty when the answer
+    /// has none, live traffic is off (`NavOptions.trafficOnRoute`) or the client keeps it from drivers.
+    public var congestion: [NavCongestionStretch] = []
+    /// The traffic events on this leg (N62), in shape order; empty as `congestion`.
+    public var trafficEvents: [NavTrafficEvent] = []
 
     public var shapeM: Double { cum.last ?? 0 }
 
-    enum CodingKeys: String, CodingKey { case shape, cum, maneuvers, lengthM = "length_m", timeS = "time_s", speedLimits = "speed_limits", tunnels }
+    enum CodingKeys: String, CodingKey { case shape, cum, maneuvers, lengthM = "length_m", timeS = "time_s", speedLimits = "speed_limits", tunnels
+        case congestion, trafficEvents = "traffic_events"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -293,6 +300,8 @@ public struct NavLeg: Decodable, Equatable, Sendable {
         timeS = try c.num(.timeS)
         speedLimits = (try? c.decodeIfPresent([NavStretch].self, forKey: .speedLimits)) ?? []
         tunnels = (try? c.decodeIfPresent([NavStretch].self, forKey: .tunnels)) ?? []
+        congestion = ((try? c.decodeIfPresent([NavCongestionStretch].self, forKey: .congestion)) ?? nil) ?? []
+        trafficEvents = ((try? c.decodeIfPresent([NavTrafficEvent].self, forKey: .trafficEvents)) ?? nil) ?? []
     }
 }
 
@@ -306,11 +315,14 @@ public struct NavRoute: Decodable, Equatable, Sendable {
     public var language: String
     /// The stop each leg ends at, when the router named them (Superroute's run, the Open Platform's stops).
     public var stops: [NavStop]
+    /// The answer's `driver_traffic` (DESIGN N61): false when the client keeps live traffic from its drivers (the route
+    /// then carries none, and the app may hide its setting); nil when the answer does not say.
+    public var driverTraffic: Bool?
 
     public var trafficSnapshot: String? { traffic?["snapshot"]?.stringValue }
     public var usedLiveTraffic: Bool { traffic?["used"]?.boolValue == true }
 
-    enum CodingKeys: String, CodingKey { case legs, lengthM = "length_m", timeS = "time_s", traffic, language, stops }
+    enum CodingKeys: String, CodingKey { case legs, lengthM = "length_m", timeS = "time_s", traffic, language, stops, driverTraffic = "driver_traffic" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -320,6 +332,7 @@ public struct NavRoute: Decodable, Equatable, Sendable {
         traffic = try? c.decodeIfPresent([String: JSONValue].self, forKey: .traffic)
         language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "en-US"
         stops = (try? c.decodeIfPresent([NavStop].self, forKey: .stops)) ?? []
+        driverTraffic = (try? c.decodeIfPresent(Bool.self, forKey: .driverTraffic)) ?? nil
     }
 }
 
@@ -374,12 +387,20 @@ public struct NavProgress: Decodable, Equatable, Sendable {
     /// A long straight stretch (N49, only with `NavOptions.power` saving): the next maneuver is far, the vehicle moves,
     /// the route is held. The map draws less often; an app may slow its own work too.
     public var calm = false
+    /// The next speed camera within `NavOptions.cameraWarnM` along the route or road ahead (N57; only with speed
+    /// cameras on), nil when there is none.
+    public var camera: NavCamera?
+    /// Inside an average speed check (N57): its limit and the distance to its end; nil outside one.
+    public var averageZone: NavAverageZone?
+    /// The traffic event next ahead on the route (DESIGN N63; only with live traffic on), nil when there is none.
+    public var trafficAhead: NavTrafficAhead?
 
     enum CodingKeys: String, CodingKey {
         case leg, maneuver, alongLegM = "along_leg_m", toNextManeuverM = "to_next_maneuver_m", legLeftM = "leg_left_m"
         case legLeftS = "leg_left_s", runLeftM = "run_left_m", runLeftS = "run_left_s", stopEtasS = "stop_etas_s", snapped
         case stopStates = "stop_states", lanes, sign, speedLimitKph = "speed_limit_kph", estimated
         case returnToRoute = "return_to_route", roadName = "road_name", calm
+        case camera, averageZone = "average_zone", trafficAhead = "traffic_ahead"
     }
 
     public init(from decoder: Decoder) throws {
@@ -402,6 +423,9 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         returnToRoute = try? c.decodeIfPresent(ReturnToRoute.self, forKey: .returnToRoute)
         roadName = try? c.decodeIfPresent(String.self, forKey: .roadName)
         calm = (try? c.decodeIfPresent(Bool.self, forKey: .calm)) ?? false
+        camera = (try? c.decodeIfPresent(NavCamera.self, forKey: .camera)) ?? nil
+        averageZone = (try? c.decodeIfPresent(NavAverageZone.self, forKey: .averageZone)) ?? nil
+        trafficAhead = (try? c.decodeIfPresent(NavTrafficAhead.self, forKey: .trafficAhead)) ?? nil
     }
 }
 
@@ -535,6 +559,15 @@ public struct NavOptions: Encodable, Equatable, Sendable {
     public var calmManeuverM: Double = 1000
     public var calmSpeed: Double = 8
     public var calmAfterMs: Int64 = 5000
+    /// Speed cameras (N57, N58): off by default — no `camera` / `averageZone` in the progress and no camera events.
+    /// `NavController.setSpeedCameras(_:)` changes it while guiding (`SNavView.speedCameras` does so).
+    public var speedCameras = false
+    /// A camera is warned of when it comes this close along the route (m).
+    public var cameraWarnM: Double = 500
+    /// Live traffic on the route (DESIGN N61): on by default — the route's congestion colours and event icons, the
+    /// traffic lines spoken, `trafficAhead` in the progress — when the server gives it (`NavRoute.driverTraffic`).
+    /// `NavController.setTrafficOnRoute(_:)` changes it while guiding (`SNavView.trafficOnRoute` does so).
+    public var trafficOnRoute = true
 
     public init() {}
 
@@ -551,7 +584,8 @@ public struct NavOptions: Encodable, Equatable, Sendable {
         case alternativesWindowM = "alternatives_window_m", alternativesWindowMs = "alternatives_window_ms"
         case motion, motionRateHz = "motion_rate_hz", shareSpeeds = "share_speeds"
         case reportEveryMs = "report_every_ms", power, calmManeuverM = "calm_maneuver_m", calmSpeed = "calm_speed"
-        case calmAfterMs = "calm_after_ms"
+        case calmAfterMs = "calm_after_ms", speedCameras = "speed_cameras", cameraWarnM = "camera_warn_m"
+        case trafficOnRoute = "traffic_on_route"
     }
 }
 
@@ -586,6 +620,12 @@ public enum NavEvent: Equatable, Sendable {
     /// A progress report for Superroute (N47): its body, as the router posts it (`sendProgress`). Only while guiding a
     /// route of Superroute's driver endpoint.
     case report(JSONValue)
+    /// A speed camera came within `NavOptions.cameraWarnM` (N57; only with speed cameras on): once per camera.
+    case speedCameraAhead(NavCamera)
+    /// The camera last shown is passed or no longer ahead (N57).
+    case speedCameraPassed(NavCameraKind)
+    /// A traffic event on the route came within 2000 m, then 500 m (DESIGN N63; only with live traffic on).
+    case trafficAhead(NavTrafficAlert)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
 }
@@ -595,7 +635,8 @@ extension NavEvent: Decodable {
         case type, state, route, progress, announcement, leg, stop, reason, id, purpose
         case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
         case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m", distanceM = "distance_m"
-        case limitKph = "limit_kph", speedKph = "speed_kph", online, bearingDeg = "bearing_deg", routes, body, samples
+        case limitKph = "limit_kph", speedKph = "speed_kph", online, bearingDeg = "bearing_deg", routes, body, samples, kind
+        case title, delayS = "delay_s", thresholdM = "threshold_m"
     }
 
     public init(from decoder: Decoder) throws {
@@ -633,6 +674,16 @@ extension NavEvent: Decodable {
                                         body: (try? c.decodeIfPresent(JSONValue.self, forKey: .body)) ?? .object([:])))
         case "probe": self = .probe((try? c.decodeIfPresent([ProbeSample].self, forKey: .samples)) ?? [])
         case "report": self = .report(try c.decode(JSONValue.self, forKey: .body))
+        case "speed_camera_ahead":
+            self = .speedCameraAhead(NavCamera(kind: try c.decode(NavCameraKind.self, forKey: .kind),
+                                               limitKph: (try? c.decodeIfPresent(Double.self, forKey: .limitKph)) ?? nil,
+                                               distanceM: try c.num(.distanceM)))
+        case "speed_camera_passed": self = .speedCameraPassed(try c.decode(NavCameraKind.self, forKey: .kind))
+        case "traffic_ahead":
+            self = .trafficAhead(NavTrafficAlert(id: (try? c.decode(String.self, forKey: .id)) ?? "", kind: (try? c.decode(String.self, forKey: .kind)) ?? "",
+                                                 title: (try? c.decode(String.self, forKey: .title)) ?? "", distanceM: try c.num(.distanceM),
+                                                 delayS: (try? c.decodeIfPresent(Double.self, forKey: .delayS)) ?? nil,
+                                                 thresholdM: (try? c.decode(Double.self, forKey: .thresholdM)) ?? 0))
         default: self = .unknown(type)
         }
     }

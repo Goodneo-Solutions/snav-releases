@@ -57,3 +57,17 @@
 "snav.car.skipped" = "Overgeslagen";
 "snav.car.at_stop" = "Bij de stop";
 "snav.car.close" = "Sluiten";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "Flitser verderop";
+"snav.speed_camera_ahead_limit" = "Flitser verderop, maximum %d";
+"snav.average_speed_check" = "Trajectcontrole";
+"snav.average_speed_check_end" = "Einde trajectcontrole";
+"snav.red_light_camera_ahead" = "Roodlichtcamera verderop";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "Ongeval verderop";
+"snav.traffic_closed_ahead" = "Weg afgesloten verderop";
+"snav.traffic_works_ahead" = "Wegwerkzaamheden verderop";
+"snav.traffic_slow_ahead" = "Langzaam verkeer verderop";
+"snav.traffic_reroute" = "Snellere route: verkeer verderop";

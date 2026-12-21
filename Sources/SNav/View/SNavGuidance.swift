@@ -20,6 +20,56 @@ public struct SNavSpeedLimit: Equatable, Sendable {
     }
 }
 
+/// The speedometer (DESIGN N56): the vehicle's speed in the run's units (km/h or mph), red while speeding.
+public struct SNavSpeedometer: Equatable, Sendable {
+    public var value: Int
+    public var miles: Bool
+    public var speeding: Bool
+
+    /// `metresPerSecond` the last fix's speed; a negative one is unknown.
+    public init?(metresPerSecond: Double?, miles: Bool, speeding: Bool) {
+        guard let v = metresPerSecond, v >= 0, v.isFinite else { return nil }
+        value = Int((miles ? v * 3.6 / 1.609344 : v * 3.6).rounded())
+        self.miles = miles
+        self.speeding = speeding
+    }
+
+    /// The unit written under the number (not translated).
+    public var unit: String { miles ? "mph" : "km/h" }
+}
+
+/// The speed camera chip (DESIGN N59): the camera ahead (its kind, distance and limit) or, with none ahead, the average
+/// speed check the vehicle is in (its limit and the distance to its end when known); red while speeding near it.
+public struct SNavCameraChip: Equatable, Sendable {
+    /// The camera ahead; nil when the chip shows the average check only.
+    public var kind: NavCameraKind?
+    /// To the camera, or to the average check's end (m); nil unknown.
+    public var distanceM: Double?
+    /// The limit badge (the camera's, else the check's), nil unknown.
+    public var limit: SNavSpeedLimit?
+    /// Inside an average speed check.
+    public var averageZone: Bool
+    public var speeding: Bool
+
+    public init?(progress p: NavProgress, miles: Bool, speeding: Bool) {
+        let zone = p.averageZone
+        if let c = p.camera {
+            kind = c.kind
+            distanceM = c.distanceM
+            let kph = c.limitKph ?? zone?.limitKph
+            limit = kph.flatMap { $0 > 0 ? SNavSpeedLimit(kph: $0, miles: miles, speeding: speeding) : nil }
+        } else if let z = zone {
+            kind = nil
+            distanceM = z.distanceLeftM
+            limit = z.limitKph.flatMap { $0 > 0 ? SNavSpeedLimit(kph: $0, miles: miles, speeding: speeding) : nil }
+        } else {
+            return nil
+        }
+        averageZone = zone != nil
+        self.speeding = speeding
+    }
+}
+
 /// What the guidance view shows of the commercial round at one moment (DESIGN N31–N35, N41), worked out without a view
 /// so it can be checked: free drive, offline, the exit and toward names, the lane strip, the limit badge, the way back
 /// to the route and the alternatives.
@@ -41,6 +91,10 @@ public struct SNavGuidanceState: Equatable {
     public var alternatives: [AlternativeRoute] = []
     /// The road's name in free drive (N41).
     public var roadName: String?
+    /// The vehicle's speed (N56), nil when the last fix had none.
+    public var speedometer: SNavSpeedometer?
+    /// The camera chip (N57, N59): only with `cameras`, while a camera is ahead or the vehicle is in an average check.
+    public var camera: SNavCameraChip?
 
     /// The lane strip shows from this far before the maneuver (m): 1 km, or 0.6 mi in miles.
     public static func laneDistance(miles: Bool) -> Double { miles ? 0.6 * 1609.344 : 1000 }
@@ -49,12 +103,16 @@ public struct SNavGuidanceState: Equatable {
 
     /// `alerted`: the maneuver (leg, index) whose alert was spoken last.
     public init(state: NavState, progress: NavProgress?, online: Bool, speeding: Speeding?, alternatives: [AlternativeRoute],
-                miles: Bool, alerted: SNavManeuverRef? = nil) {
+                miles: Bool, alerted: SNavManeuverRef? = nil, speedMps: Double? = nil, cameras: Bool = false) {
         freeDrive = state == .freeDrive
         offline = !online
         self.alternatives = (state == .guiding || state == .rerouting) ? alternatives : []
         guard let p = progress else { return }
         if let kph = p.speedLimitKph, kph > 0 { speedLimit = SNavSpeedLimit(kph: kph, miles: miles, speeding: speeding != nil) }
+        if state == .guiding || state == .freeDrive || state == .rerouting {
+            speedometer = SNavSpeedometer(metresPerSecond: speedMps, miles: miles, speeding: speeding != nil)
+        }
+        if cameras { camera = SNavCameraChip(progress: p, miles: miles, speeding: speeding != nil) }
         if freeDrive {
             roadName = p.roadName.flatMap { $0.isEmpty ? nil : $0 }
             return
@@ -172,6 +230,140 @@ struct SNavSpeedBadge: View {
         .shadow(radius: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(texts.speedLimit) \(limit.value)")
+    }
+}
+
+/// The speedometer (DESIGN N56): the number in the run's units, the unit under it; red while speeding.
+struct SNavSpeedometerView: View {
+    let speed: SNavSpeedometer
+
+    static let red = Color(red: 0.86, green: 0.15, blue: 0.15)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("\(speed.value)").font(.system(size: 22, weight: .bold)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(speed.unit).font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundColor(speed.speeding ? .white : .black)
+        .frame(width: 56, height: 56)
+        .background(RoundedRectangle(cornerRadius: 12).fill(speed.speeding ? Self.red : .white))
+        .shadow(radius: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(speed.value) \(speed.unit)")
+    }
+}
+
+/// The speedometer beside the limit badge (N56): the badge first when known.
+struct SNavSpeedCluster: View {
+    let limit: SNavSpeedLimit?
+    let speed: SNavSpeedometer?
+    let texts: SNavTexts
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if let limit { SNavSpeedBadge(limit: limit, texts: texts) }
+            if let speed { SNavSpeedometerView(speed: speed) }
+        }
+    }
+}
+
+/// The speed camera chip (DESIGN N59): a camera glyph, the distance and the limit badge when known; red while
+/// speeding near it. Inside an average check with no camera ahead: "Average speed check".
+struct SNavCameraChipView: View {
+    let chip: SNavCameraChip
+    let distance: String?
+    let texts: SNavTexts
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "camera.fill").font(.system(size: 18, weight: .bold))
+            VStack(alignment: .leading, spacing: 0) {
+                if chip.kind == nil { Text(texts.averageSpeedCheck).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+                if let distance { Text(distance).font(.system(size: 16, weight: .bold)).lineLimit(1) }
+            }
+            if let limit = chip.limit { SNavSpeedBadge(limit: limit, texts: texts).scaleEffect(0.7).frame(width: 40, height: limit.miles ? 46 : 40) }
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12).fill(chip.speeding ? SNavSpeedometerView.red : Color(red: 0x17 / 255, green: 0x2B / 255, blue: 0x6B / 255)))
+        .shadow(radius: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([chip.kind == nil ? texts.averageSpeedCheck : texts.speedCameraAhead, distance, chip.limit.map { "\(texts.speedLimit) \($0.value)" }]
+            .compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// A traffic event's card (DESIGN N62), as the view shows it after a tap on its icon: the feed's title as given, its
+/// description, and — when the feed gives them — the time ("start – end", local) and the delay ("+N min").
+public struct SNavTrafficCard: Equatable {
+    public var title: String
+    public var description: String?
+    public var time: String?
+    public var delay: String?
+
+    public init(title: String, description: String? = nil, time: String? = nil, delay: String? = nil) {
+        self.title = title; self.description = description; self.time = time; self.delay = delay
+    }
+
+    public init(_ e: NavTrafficEvent, texts: SNavTexts, now: Date = Date(), timeZone: TimeZone = .current) {
+        title = e.title.isEmpty ? texts.trafficLine(kind: e.kind) : e.title
+        description = e.description.flatMap { $0.isEmpty ? nil : $0 }
+        time = texts.trafficTime(startsAt: e.startsAt, endsAt: e.endsAt, now: now, timeZone: timeZone)
+        delay = texts.trafficDelay(e.delayS)
+    }
+}
+
+struct SNavTrafficCardView: View {
+    let card: SNavTrafficCard
+    let texts: SNavTexts
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.title).font(.system(size: 16, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                if let d = card.description { Text(d).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true) }
+                if card.time != nil || card.delay != nil {
+                    HStack(spacing: 8) {
+                        if let t = card.time { Text(t).font(.system(size: 13)).foregroundColor(.secondary) }
+                        if let d = card.delay {
+                            Text(d).font(.system(size: 13, weight: .bold)).foregroundColor(Color(red: 0xEA / 255, green: 0x43 / 255, blue: 0x35 / 255))
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).padding(6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(texts.exit)
+        }
+        .foregroundColor(.black)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .shadow(radius: 4)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The note under the banner after a reroute for traffic (DESIGN N64): "Faster route: traffic ahead".
+struct SNavTrafficNoteView: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "car.2.fill").font(.system(size: 14, weight: .bold))
+            Text(text).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0x15 / 255, green: 0x80 / 255, blue: 0x3D / 255)))
+        .shadow(radius: 3)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -57,3 +57,17 @@
 "snav.car.skipped" = "Preskočeno";
 "snav.car.at_stop" = "Na stajalištu";
 "snav.car.close" = "Zatvori";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "Radar za brzinu ispred";
+"snav.speed_camera_ahead_limit" = "Radar za brzinu ispred, ograničenje %d";
+"snav.average_speed_check" = "Merenje prosečne brzine";
+"snav.average_speed_check_end" = "Kraj merenja prosečne brzine";
+"snav.red_light_camera_ahead" = "Kamera za crveno svetlo ispred";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "Nesreća ispred";
+"snav.traffic_closed_ahead" = "Put zatvoren ispred";
+"snav.traffic_works_ahead" = "Radovi na putu ispred";
+"snav.traffic_slow_ahead" = "Spor saobraćaj ispred";
+"snav.traffic_reroute" = "Brža ruta: gužva ispred";

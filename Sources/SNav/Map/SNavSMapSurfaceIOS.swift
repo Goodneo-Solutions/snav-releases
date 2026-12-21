@@ -11,7 +11,29 @@ public final class SNavSMapSurface: SNavMapSurface {
     public let map: SMapView
     public init(map: SMapView) { self.map = map }
 
+    /// The map's own speedometer and camera alerts (sMap M170–M173) as the app had them before guidance; nil: not taken.
+    private var appSpeed: (SMapOverlayPlacement?, SMapSpeedCamerasOptions?)?
+
+    /// While sNav guides on the map (sMap M173) the guidance view's speedometer and camera warnings (DESIGN N56–N58)
+    /// are the ones shown and spoken: the map's speedometer goes, its cameras keep their icons without chip or chime.
+    func quietMapSpeed() {
+        guard appSpeed == nil else { return }
+        let speedometer = map.speedometer, cameras = map.speedCameras
+        appSpeed = (speedometer, cameras)
+        if speedometer != nil { map.setSpeedometer(nil) }
+        if let c = cameras { map.setSpeedCameras(c.show ? SMapSpeedCamerasOptions(show: true, alert: nil, chime: false) : nil) }
+    }
+
+    /// Guidance over: the map's speedometer and cameras back as the app had them.
+    func restoreMapSpeed() {
+        guard let was = appSpeed else { return }
+        appSpeed = nil
+        if let p = was.0 { map.setSpeedometer(p) }
+        if let c = was.1 { map.setSpeedCameras(c) }
+    }
+
     public func startFollowing(zoom: Double, pitch: Double, bottomInset: Double) async throws {
+        quietMapSpeed()
         map.locationSource = .external
         map.setUserLocation(SMapUserLocationOptions(icon: .vehicle, accuracyCircle: false))
         map.setTracking(.followCourse, options: SMapTrackingOptions(zoom: zoom, pitch: pitch, padding: SMapPadding(top: 0, bottom: bottomInset, left: 0, right: 0)))
@@ -54,6 +76,7 @@ public final class SNavSMapSurface: SNavMapSurface {
         map.setTracking(.none)
         map.setUserLocation(nil)
         map.locationSource = .device
+        restoreMapSpeed()
     }
 
     public func addLines(_ id: String, _ geoJSON: JSONValue, color: String, width: Double, opacity: Double, zIndex: Int) async throws {
@@ -97,6 +120,18 @@ public final class SNavSMapSurface: SNavMapSurface {
         o.zIndex = .computed { ($0["z"] as? NSNumber)?.intValue }
         o.overlap = nil
         try map.addCustomMarkers(id, data: data, options: o)
+        markerLayers.insert(id)
+    }
+
+    /// sMap's custom markers (G1): a round badge with the kind's glyph per event; a tap selects it.
+    public func setTrafficEvents(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (String) -> Void) async throws {
+        markerLayers.remove(id)
+        map.removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
+        var o = SMapCustomMarkerOptions(anchor: .center, idProperty: "id") { SNavTrafficIconView(properties: $0) }
+        o.zIndex = .constant(zIndex)
+        o.onTap = { f in if let i = f.properties["id"] as? String { onTap(i) } }
+        try map.addCustomMarkers(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
         markerLayers.insert(id)
     }
 
@@ -213,6 +248,32 @@ final class SNavStopPinView: UIView {
             addSubview(badge)
         }
         accessibilityLabel = label
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+/// One traffic event's icon on iOS (DESIGN N62): a round badge in its kind's colour with the kind's glyph.
+final class SNavTrafficIconView: UIView {
+    init(properties p: [String: Any]) {
+        let g = SNavMapPlan.trafficGlyph(p["kind"] as? String ?? "")
+        super.init(frame: CGRect(x: 0, y: 0, width: 28, height: 28))
+        backgroundColor = UIColor(snavHex: g.color)
+        layer.cornerRadius = 14
+        layer.borderColor = UIColor.white.cgColor
+        layer.borderWidth = 2
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.4
+        layer.shadowRadius = 2
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        let image = UIImageView(image: UIImage(systemName: g.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)))
+        image.tintColor = .white
+        image.contentMode = .center
+        image.frame = bounds
+        addSubview(image)
+        accessibilityLabel = p["title"] as? String
+        isAccessibilityElement = true
     }
 
     @available(*, unavailable)

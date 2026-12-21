@@ -123,6 +123,15 @@ public final class SNavSMapMacSurface: SNavMapSurface {
         }
     }
 
+    /// sMap's custom markers on the map's page: a round badge with the kind's glyph per event; a tap selects it.
+    public func setTrafficEvents(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (String) -> Void) async throws {
+        map.removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
+        var o = SMapMacMarkerOptions(anchor: .center, idProperty: "id") { SNavMapPlan.trafficIconHTML($0) }
+        o.onTap = { f in if let i = f.properties["id"] as? String { onTap(i) } }
+        try map.addCustomMarkers(id, data: .geoJSON(try geoJSON.jsonData()), options: o)
+    }
+
     /// sMap's custom markers on the map's page (`SMapMacMarkerOptions`, HTML from `SNavMapPlan.stopPinHTML`), drawn
     /// again whole when the stops' states change; the points come in drawing order (the current one last, on top).
     public func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {

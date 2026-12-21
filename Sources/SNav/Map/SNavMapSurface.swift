@@ -27,6 +27,9 @@ public protocol SNavMapSurface: AnyObject {
     /// against the route (property `label`); a tap on one calls `onTap` with its property `index`. An empty collection
     /// takes them away.
     func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws
+    /// The traffic events on the route (DESIGN N62), from `SNavMapPlan.trafficEvents`: an icon per point by its kind;
+    /// a tap calls `onTap` with its property `id`. An empty collection takes them away.
+    func setTrafficEvents(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (String) -> Void) async throws
     /// Caps how often the map draws (sMap 1.6.20 `setMaxFps`): `fps` frames a second, nil for no cap. The binding asks
     /// for `SNavMapBinding.calmFps` while the progress is calm (N49) and takes the cap away when calm ends and at `detach`.
     func setMaxFps(_ fps: Int?) async
@@ -53,6 +56,13 @@ public extension SNavMapSurface {
 
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
         await removeLayer(id)
+        try await addPoints(id, geoJSON, radius: 9, zIndex: zIndex)
+    }
+
+    /// Points in the glyph's colour without taps (an app's own surface).
+    func setTrafficEvents(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (String) -> Void) async throws {
+        await removeLayer(id)
+        guard geoJSON["features"]?.arrayValue?.isEmpty == false else { return }
         try await addPoints(id, geoJSON, radius: 9, zIndex: zIndex)
     }
 

@@ -45,6 +45,68 @@ public struct SNavMapPlan: Equatable {
         })
     }
 
+    // MARK: live traffic (N62)
+
+    /// The route's live traffic from leg `from` on (DESIGN N62), one collection of lines per level (the levels with no
+    /// stretch left out): stretches with no data are not drawn. Empty when the route has none.
+    public static func congestion(_ route: NavRoute, from leg: Int = 0) -> [NavCongestion: JSONValue] {
+        var lines: [NavCongestion: [JSONValue]] = [:]
+        for (i, l) in route.legs.enumerated() where i >= leg {
+            for c in l.congestion {
+                guard let level = c.level else { continue }
+                let b = max(0, c.begin), e = min(c.end, l.shape.count - 1)
+                guard e > b else { continue }
+                lines[level, default: []].append(.object([
+                    "type": .string("Feature"),
+                    "properties": .object(["congestion": .string(level.rawValue), "color": .string(level.color)]),
+                    "geometry": .object(["type": .string("LineString"),
+                                         "coordinates": .array(l.shape[b...e].map { .array([.number($0.lng), .number($0.lat)]) })]),
+                ]))
+            }
+        }
+        return lines.mapValues(collection)
+    }
+
+    /// A traffic event's glyph on the map (DESIGN N62), by its kind: an SF Symbol (iOS), a character (the macOS page)
+    /// and the badge's colour; unknown kinds get the generic one.
+    public struct TrafficGlyph: Equatable {
+        public let symbol: String
+        public let text: String
+        public let color: String
+    }
+
+    public static func trafficGlyph(_ kind: String) -> TrafficGlyph {
+        switch kind.lowercased() {
+        case "closure", "closed", "road_closed": return TrafficGlyph(symbol: "nosign", text: "\u{26D4}", color: "#7A0010")
+        case "incident", "accident": return TrafficGlyph(symbol: "exclamationmark.triangle.fill", text: "!", color: "#EA4335")
+        case "works", "roadworks", "road_works", "construction": return TrafficGlyph(symbol: "hammer.fill", text: "\u{1F6A7}", color: "#F9AB00")
+        case "snow", "ice", "weather": return TrafficGlyph(symbol: "snowflake", text: "\u{2744}", color: "#1A73E8")
+        default: return TrafficGlyph(symbol: "exclamationmark", text: "!", color: "#5F6368")
+        }
+    }
+
+    /// The route's traffic events from leg `from` on as GeoJSON points (DESIGN N62): `id`, `kind`, `title`, the glyph
+    /// (`symbol`, `glyph`) and `marker-color`.
+    public static func trafficEvents(_ route: NavRoute, from leg: Int = 0) -> JSONValue {
+        collection(route.legs.enumerated().filter { $0.offset >= leg }.flatMap { $0.element.trafficEvents }.map { e in
+            let g = trafficGlyph(e.kind)
+            return .object([
+                "type": .string("Feature"),
+                "properties": .object(["id": .string(e.id), "kind": .string(e.kind), "title": .string(e.title),
+                                       "symbol": .string(g.symbol), "glyph": .string(g.text), "marker-color": .string(g.color)]),
+                "geometry": .object(["type": .string("Point"), "coordinates": .array([.number(e.lng), .number(e.lat)])]),
+            ])
+        })
+    }
+
+    /// One traffic icon as HTML (the macOS page): a round badge in the glyph's colour with its character.
+    public static func trafficIconHTML(_ p: [String: Any]) -> String {
+        let g = trafficGlyph(p["kind"] as? String ?? "")
+        return "<div style=\"width:28px;height:28px;border-radius:14px;background:\(g.color);border:2px solid #fff;box-sizing:border-box;"
+            + "display:flex;align-items:center;justify-content:center;color:#fff;font:700 14px -apple-system,sans-serif;"
+            + "box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:pointer\" title=\"\(escape(p["title"] as? String ?? ""))\">\(g.text)</div>"
+    }
+
     static func line(_ shape: [LngLat]) -> JSONValue {
         .object([
             "type": .string("Feature"),

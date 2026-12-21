@@ -57,3 +57,17 @@
 "snav.car.skipped" = "Saltata";
 "snav.car.at_stop" = "Alla fermata";
 "snav.car.close" = "Chiudi";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "Autovelox più avanti";
+"snav.speed_camera_ahead_limit" = "Autovelox più avanti, limite %d";
+"snav.average_speed_check" = "Controllo della velocità media";
+"snav.average_speed_check_end" = "Fine del controllo della velocità media";
+"snav.red_light_camera_ahead" = "Telecamera semaforica più avanti";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "Incidente più avanti";
+"snav.traffic_closed_ahead" = "Strada chiusa più avanti";
+"snav.traffic_works_ahead" = "Lavori in corso più avanti";
+"snav.traffic_slow_ahead" = "Traffico rallentato più avanti";
+"snav.traffic_reroute" = "Percorso più veloce: traffico più avanti";

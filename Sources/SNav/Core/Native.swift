@@ -66,6 +66,12 @@ final class SNavNative {
     /// No progress report until the next start (N47).
     func reportsOff() -> Data { SNavNative.take(snav_reports_off(h)) }
 
+    /// Speed cameras on or off (N57, N58).
+    func setSpeedCameras(_ on: Bool) -> Data { SNavNative.take(snav_set_speed_cameras(h, on)) }
+
+    /// Live traffic on the route on or off (N61): on while guiding asks for a new route.
+    func setTrafficOnRoute(_ on: Bool) -> Data { SNavNative.take(snav_set_traffic_on_route(h, on)) }
+
     func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
 
     func stop() -> Data { SNavNative.take(snav_stop(h)) }

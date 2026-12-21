@@ -9,7 +9,9 @@ import Foundation
 ///   map draws at most `calmFps` frames a second;
 /// - following lost and taken back (N53, N54): sMap ends the tracking on a pan and tells it; the binding says so
 ///   (`following`, `onFollowingChange`), `recenter()` follows again, and `recenterAfterS` seconds after the person's
-///   last camera move it does so by itself.
+///   last camera move it does so by itself;
+/// - live traffic (N62, while `NavController.trafficOnRoute`): the stretches of the route ahead coloured by congestion
+///   over the route line, an icon per traffic event; a tap on one selects it (`selectedTraffic`) for the view's card.
 ///
 /// Map calls are made one after another; while one is drawing, only the newest progress waits.
 @MainActor
@@ -34,7 +36,11 @@ public final class SNavMapBinding {
     public static let stopPinsLayer = "snav-stop-pins"
     /// The first leg's alternatives (N35), grey under the route.
     public static let alternativesLayer = "snav-alternatives"
-    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer, alternativesLayer]
+    /// Live traffic (N62): one line layer per congestion level (`trafficLayer(_:)`) and the events' icons.
+    public static func trafficLayer(_ level: NavCongestion) -> String { "snav-traffic-\(level.rawValue)" }
+    public static let trafficEventsLayer = "snav-traffic-events"
+    static let trafficLayers = NavCongestion.allCases.map(trafficLayer) + [trafficEventsLayer]
+    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer, alternativesLayer] + trafficLayers
 
     /// The labels of the alternatives ("+4 min"), in the device's language by default.
     public var texts = SNavTexts()
@@ -55,6 +61,27 @@ public final class SNavMapBinding {
 
     private var drawnAlternatives: [AlternativeRoute] = []
 
+    /// What the traffic layers show now (layer id → data), empty when none.
+    private var drawnTraffic: [String: JSONValue] = [:]
+
+    /// The traffic event tapped (N62), nil when no card shows.
+    public private(set) var selectedTraffic: NavTrafficEvent?
+    private let trafficSubject = PassthroughSubject<NavTrafficEvent?, Never>()
+    /// Every change of `selectedTraffic`: an event tapped, or the card closed (nil).
+    public var onTrafficSelected: AnyPublisher<NavTrafficEvent?, Never> { trafficSubject.eraseToAnyPublisher() }
+
+    /// Selects the traffic event `id` of the route held (as a tap on its icon does); nil, or an id the route does not
+    /// have, closes the card.
+    public func selectTraffic(_ id: String?) {
+        let e = id.flatMap { id in nav.route?.legs.lazy.flatMap(\.trafficEvents).first { $0.id == id } }
+        guard e != selectedTraffic else { return }
+        selectedTraffic = e
+        trafficSubject.send(e)
+    }
+
+    /// Closes the traffic card.
+    public func dismissTraffic() { selectTraffic(nil) }
+
     private var calmSeen = 0
     private var calmApplied = false
 
@@ -71,7 +98,7 @@ public final class SNavMapBinding {
         await surface.setMaxFps(calm ? Self.calmFps : nil)
     }
 
-    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow }
+    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow, traffic }
 
     // MARK: following (N53, N54)
 
@@ -179,6 +206,7 @@ public final class SNavMapBinding {
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
         nav.onAlternatives.sink { [weak self] _ in self?.enqueue(.alternatives) }.store(in: &bag)
         nav.onState.sink { [weak self] s in if s == .freeDrive { self?.enqueue(.clear) } }.store(in: &bag)
+        nav.$trafficOnRoute.dropFirst().sink { [weak self] _ in self?.enqueue(.traffic) }.store(in: &bag)
         if nav.options.continuous {
             nav.$stopStatuses.combineLatest(nav.$runStops).sink { [weak self] _ in self?.enqueue(.pins) }.store(in: &bag)
         }
@@ -204,6 +232,8 @@ public final class SNavMapBinding {
         drawnLeg = -1
         drawnPins = nil
         drawnAlternatives = []
+        drawnTraffic = [:]
+        dismissTraffic()
         await surface.stopFollowing()
     }
 
@@ -227,6 +257,7 @@ public final class SNavMapBinding {
         if case .inset = w { queue.removeAll { if case .inset = $0 { return true }; return false } }
         if case .alternatives = w { queue.removeAll { if case .alternatives = $0 { return true }; return false } }
         if case .follow = w { queue.removeAll { if case .follow = $0 { return true }; return false } }
+        if case .traffic = w { queue.removeAll { if case .traffic = $0 { return true }; return false } }
         queue.append(w)
         guard !working else { return }
         working = true
@@ -240,6 +271,7 @@ public final class SNavMapBinding {
                     case .pins: try await self.drawPins()
                     case .alternatives: try await self.drawAlternatives()
                     case .clear: await self.clear()
+                    case .traffic: try await self.drawTraffic()
                     case .inset:
                         // While the map does not follow (N53) the room waits for `recenter`, which takes it.
                         guard self.following else { break }
@@ -260,7 +292,8 @@ public final class SNavMapBinding {
     private func redraw() async throws {
         guard let r = nav.route, !r.legs.isEmpty else { return }
         let leg = max(0, min(nav.progress?.leg ?? 0, r.legs.count - 1))
-        if r == drawnRoute && leg == drawnLeg { return }
+        // The same route again (live traffic turned on: its traffic back): only the traffic may differ.
+        if r == drawnRoute && leg == drawnLeg { try await drawTraffic(); return }
         let fresh = r != drawnRoute || drawnLeg < 0
         drawnRoute = r
         drawnLeg = leg
@@ -268,6 +301,7 @@ public final class SNavMapBinding {
         let plan = SNavMapPlan(route: r, leg: leg, stopsLeft: nav.stopsLeft)
         if fresh {
             for id in Self.layers where id != Self.alternativesLayer { await surface.removeLayer(id) }
+            drawnTraffic = [:]
             try await surface.addLines(Self.laterLayer, plan.later, color: "#93c5fd", width: 5, opacity: 0.9, zIndex: 1)
             try await surface.addLines(Self.legCasing, plan.current, color: "#1e3a8a", width: 11, opacity: 0.95, zIndex: 2)
             try await surface.addLines(Self.legLayer, plan.current, color: "#2563eb", width: 7, opacity: 1, zIndex: 3)
@@ -284,6 +318,39 @@ public final class SNavMapBinding {
             if nav.options.continuous { try await drawPins() } else { try await surface.setData(Self.stopsLayer, plan.stops) }
         }
         try await surface.setLineProgressFollowingLocation(Self.legLayer)
+        try await drawTraffic()
+    }
+
+    /// Live traffic (N62) on the route from the current leg on: the congestion's coloured stretches over the route
+    /// line and the events' icons, drawn again only when they changed; none while `trafficOnRoute` is off.
+    private func drawTraffic() async throws {
+        var want: [String: JSONValue] = [:]
+        if nav.trafficOnRoute, let r = nav.route, !r.legs.isEmpty {
+            let leg = max(0, min(nav.progress?.leg ?? 0, r.legs.count - 1))
+            for (level, lines) in SNavMapPlan.congestion(r, from: leg) { want[Self.trafficLayer(level)] = lines }
+            let events = SNavMapPlan.trafficEvents(r, from: leg)
+            if events["features"]?.arrayValue?.isEmpty == false { want[Self.trafficEventsLayer] = events }
+        }
+        if !nav.trafficOnRoute { dismissTraffic() }
+        if want == drawnTraffic { return }
+        for id in drawnTraffic.keys where want[id] == nil { await surface.removeLayer(id) }
+        for level in NavCongestion.allCases {
+            let id = Self.trafficLayer(level)
+            guard let data = want[id], data != drawnTraffic[id] else { continue }
+            if drawnTraffic[id] != nil {
+                try await surface.setData(id, data)
+            } else {
+                try await surface.addLines(id, data, color: level.color, width: 7, opacity: 1, zIndex: 3)
+            }
+        }
+        if let events = want[Self.trafficEventsLayer], events != drawnTraffic[Self.trafficEventsLayer] {
+            try await surface.setTrafficEvents(Self.trafficEventsLayer, events, zIndex: 5) { [weak self] id in
+                Task { @MainActor in self?.selectTraffic(id) }
+            }
+        }
+        drawnTraffic = want
+        // A card whose event left the route closes.
+        if let s = selectedTraffic, !(nav.route?.legs.contains { $0.trafficEvents.contains(s) } ?? false) { dismissTraffic() }
     }
 
     /// The alternatives while they can be chosen (N35); a tap drives one.
@@ -305,6 +372,8 @@ public final class SNavMapBinding {
         drawnLeg = -1
         drawnPins = nil
         drawnAlternatives = []
+        drawnTraffic = [:]
+        dismissTraffic()
         arrowFor = nil
     }
 

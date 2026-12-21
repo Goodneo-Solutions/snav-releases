@@ -59,6 +59,22 @@ public struct SNavTexts {
     /// An alternative's time against the route held (N35): "+%d min" and "−%d min".
     public var minutesMore: (Int) -> String
     public var minutesLess: (Int) -> String
+    /// Speed cameras (DESIGN N58): spoken and the chip's label. "Speed camera ahead", "Speed camera ahead, limit %d",
+    /// "Average speed check", "End of average speed check".
+    public var speedCameraAhead: String
+    public var speedCameraAheadLimit: (Int) -> String
+    public var averageSpeedCheck: String
+    public var averageSpeedCheckEnd: String
+    /// "Red light camera ahead" (spoken for a red-light camera, no limit).
+    public var redLightCameraAhead: String
+    /// Live traffic (DESIGN N63, N64): the lines spoken for a traffic event ahead — "Accident ahead", "Road closed
+    /// ahead", "Road works ahead", "Slow traffic ahead" — and the note after a reroute for traffic, "Faster route:
+    /// traffic ahead".
+    public var trafficAccidentAhead: String
+    public var trafficClosedAhead: String
+    public var trafficWorksAhead: String
+    public var trafficSlowAhead: String
+    public var trafficReroute: String
     public var locale: Locale
     /// The car screen's labels (DESIGN N44): its settings, the stop card, the list of stops.
     public var car: SNavCarTexts
@@ -108,6 +124,17 @@ public struct SNavTexts {
         let more = t("snav.minutes_more"), less = t("snav.minutes_less")
         minutesMore = { String(format: more, $0) }
         minutesLess = { String(format: less, $0) }
+        speedCameraAhead = t("snav.speed_camera_ahead")
+        let camLimit = t("snav.speed_camera_ahead_limit")
+        speedCameraAheadLimit = { String(format: camLimit, $0) }
+        averageSpeedCheck = t("snav.average_speed_check")
+        averageSpeedCheckEnd = t("snav.average_speed_check_end")
+        redLightCameraAhead = t("snav.red_light_camera_ahead")
+        trafficAccidentAhead = t("snav.traffic_accident_ahead")
+        trafficClosedAhead = t("snav.traffic_closed_ahead")
+        trafficWorksAhead = t("snav.traffic_works_ahead")
+        trafficSlowAhead = t("snav.traffic_slow_ahead")
+        trafficReroute = t("snav.traffic_reroute")
         locale = Locale(identifier: language)
         car = SNavCarTexts(t)
     }
@@ -131,6 +158,70 @@ public struct SNavTexts {
     public func alternativeDelta(_ a: AlternativeRoute) -> String {
         let m = a.deltaMinutes
         return m < 0 ? minutesLess(-m) : minutesMore(m)
+    }
+
+    /// The line spoken for a camera ahead (DESIGN N58): the average check's start or end, else "Speed camera ahead"
+    /// with the limit when known, in km/h or (`miles`) in mph rounded to 5.
+    public func speedCameraLine(_ camera: NavCamera, miles: Bool) -> String {
+        switch camera.kind {
+        case .averageStart: return averageSpeedCheck
+        case .averageEnd: return averageSpeedCheckEnd
+        case .redLight: return redLightCameraAhead
+        case .speed:
+            guard let kph = camera.limitKph, kph > 0 else { return speedCameraAhead }
+            return speedCameraAheadLimit(SNavTexts.spokenLimit(kph, miles: miles))
+        }
+    }
+
+    /// The line spoken for a traffic event ahead (DESIGN N63), by its kind: a closure "Road closed ahead", an incident
+    /// or accident "Accident ahead", works "Road works ahead", anything else "Slow traffic ahead".
+    public func trafficLine(kind: String) -> String {
+        switch kind.lowercased() {
+        case "closure", "closed", "road_closed": return trafficClosedAhead
+        case "incident", "accident": return trafficAccidentAhead
+        case "works", "roadworks", "road_works", "construction": return trafficWorksAhead
+        default: return trafficSlowAhead
+        }
+    }
+
+    /// A traffic event's time on its card (DESIGN N62): "start – end" in local time (`HH:mm`, with the date when it
+    /// is not today); either may be missing; nil with neither (or neither readable).
+    public func trafficTime(startsAt: String?, endsAt: String?, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+        let a = startsAt.flatMap(SNavTexts.parseTime), b = endsAt.flatMap(SNavTexts.parseTime)
+        func show(_ d: Date) -> String {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            let f = DateFormatter()
+            f.locale = locale
+            f.timeZone = timeZone
+            f.setLocalizedDateFormatFromTemplate(cal.isDate(d, inSameDayAs: now) ? "Hm" : "MMMdHm")
+            return f.string(from: d)
+        }
+        switch (a, b) {
+        case let (a?, b?): return "\(show(a)) – \(show(b))"
+        case let (a?, nil): return "\(show(a)) –"
+        case let (nil, b?): return "– \(show(b))"
+        default: return nil
+        }
+    }
+
+    /// A traffic event's delay on its card (DESIGN N62): "+N min" (the alternatives' label), nil when unknown or none.
+    public func trafficDelay(_ delayS: Double?) -> String? {
+        guard let s = delayS, s.isFinite, s > 0 else { return nil }
+        return minutesMore(max(1, Int((s / 60).rounded())))
+    }
+
+    /// An ISO 8601 time, with or without fractional seconds.
+    static func parseTime(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s)
+    }
+
+    /// A limit to speak (DESIGN N58): km/h rounded, or mph rounded to 5 (an OSM "30 mph" is 48 km/h).
+    public static func spokenLimit(_ kph: Double, miles: Bool) -> Int {
+        miles ? Int((kph / 1.609344 / 5).rounded() * 5) : Int(kph.rounded())
     }
 
     /// The localizations sNav has, as BCP 47 tags (`pt-PT`, `sr-Latn`, `zh-Hant`).

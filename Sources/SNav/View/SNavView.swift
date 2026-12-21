@@ -76,6 +76,7 @@ final class SNavViewModel: ObservableObject {
             if a.kind == .alert { self?.alerted = SNavManeuverRef(leg: a.leg, maneuver: a.maneuver) }
         }.store(in: &bag)
         nav.onSpeeding.sink { [weak self] _ in if self?.chime == true { SNavChime.play() } }.store(in: &bag)
+        watchTraffic(nav)
         setVoice(voice)
         guard nav.options.continuous else { return }
         // Continuous mode (N24–N27): the spoken lines and the left-unfinished prompt.
@@ -129,6 +130,7 @@ final class SNavViewModel: ObservableObject {
         if on != voiceOn { voiceOn = on }
         if on, speaker == nil, let nav {
             let s = SNavSpeaker(nav: nav, audioSession: audioSession)
+            s.speedCameraVoice = cameraVoice
             s.attach()
             speaker = s
         }
@@ -137,6 +139,10 @@ final class SNavViewModel: ObservableObject {
 
     /// The speeding chime (DESIGN N32), off by default.
     var chime = false
+    /// Speed cameras spoken (DESIGN N58; the view's `speedCameraVoice`).
+    var cameraVoice = true {
+        didSet { speaker?.speedCameraVoice = cameraVoice }
+    }
 
     func closePrompt() {
         leftPrompt = nil
@@ -157,9 +163,54 @@ final class SNavViewModel: ObservableObject {
         return t
     }
 
+    /// The traffic event whose card shows (DESIGN N62): the binding's `selectedTraffic`.
+    @Published private(set) var trafficCard: NavTrafficEvent?
+    /// The note under the banner after a reroute for traffic (DESIGN N64), shown `trafficNoteSeconds`.
+    @Published private(set) var trafficNote = false
+    static let trafficNoteSeconds = 8.0
+    private var noteTask: Task<Void, Never>?
+
+    /// Shows the N64 note for a reroute for traffic, or a faster route taken by itself; again from the start when one
+    /// already shows. Nothing while live traffic is off.
+    func watchTraffic(_ nav: NavController) {
+        nav.onReroute.sink { [weak self, weak nav] r in
+            if r == .traffic, nav?.trafficOnRoute == true { self?.showTrafficNote() }
+        }.store(in: &bag)
+        nav.onFasterRoute.sink { [weak self, weak nav] f in
+            if f.taken, nav?.trafficOnRoute == true { self?.showTrafficNote() }
+        }.store(in: &bag)
+        nav.$trafficOnRoute.sink { [weak self] on in
+            guard let self, !on else { return }
+            self.closeTrafficNote()
+            self.dismissTraffic()
+        }.store(in: &bag)
+    }
+
+    func showTrafficNote() {
+        trafficNote = true
+        noteTask?.cancel()
+        noteTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.trafficNoteSeconds * 1_000_000_000))
+            if !Task.isCancelled { self?.trafficNote = false }
+        }
+    }
+
+    func closeTrafficNote() {
+        noteTask?.cancel()
+        noteTask = nil
+        if trafficNote { trafficNote = false }
+    }
+
+    /// Closes the traffic card (its close control, a tap elsewhere).
+    func dismissTraffic() {
+        binding?.dismissTraffic()
+        if trafficCard != nil { trafficCard = nil }
+    }
+
     func bind(_ surface: SNavMapSurface, nav: NavController, bottomInset: Double) {
         guard binding == nil else { return }
         let b = SNavMapBinding(surface: surface, nav: nav)
+        b.onTrafficSelected.sink { [weak self] e in self?.trafficCard = e }.store(in: &followingBag)
         b.bottomInset = inset ?? bottomInset
         b.recenterAfterS = SNavMapBinding.recenterSeconds(recenterAfterS)
         b.onFollowingChange.sink { [weak self] f in self?.followingChanged(f) }.store(in: &followingBag)
@@ -200,6 +251,8 @@ final class SNavViewModel: ObservableObject {
 
     func disappear() {
         bag.removeAll()
+        closeTrafficNote()
+        trafficCard = nil
         followingBag.removeAll()
         if !following { followingChanged(true) }
         corridor?.detach()
@@ -257,6 +310,10 @@ public struct SNavView: View {
     private var corridorChanged: ((SNavCorridorState) -> Void)?
     private var recenterAfterSeconds: Double?
     private var recenterPlacement: SNavRecenterPlacement? = SNavRecenterPlacement()
+    private var speedometerPlacement: SNavPlacement? = SNavPlacement(corner: .bottomLeft)
+    private var camerasPlacement: SNavPlacement?
+    private var cameraVoice = true
+    private var trafficOn = true
     private var followingChanged: ((Bool) -> Void)?
     private var followingHandle: SNavFollowing?
     @StateObject private var model = SNavViewModel()
@@ -468,6 +525,54 @@ public struct SNavView: View {
         return v
     }
 
+    // MARK: speedometer and speed cameras (N56–N60)
+
+    /// The speedometer and the speed-limit badge (DESIGN N56): their place — the default bottom left, where the badge
+    /// always was, the speed beside the badge — or nil for neither. It may change while the view is shown. sNav keeps
+    /// no setting: the app keeps the driver's choice and passes it.
+    public func speedometer(_ placement: SNavPlacement?) -> SNavView {
+        var v = self
+        v.speedometerPlacement = placement
+        return v
+    }
+
+    /// Speed camera warnings (DESIGN N57–N59): nil (the default) for none — the view turns the controller's cameras
+    /// off (`NavController.setSpeedCameras(false)`) — or the camera chip's place (`SNavPlacement(corner: .topRight)`
+    /// under the banner), which turns them on. It may change while the view is shown. Never offer it where warning of
+    /// cameras is unlawful (the server leaves those countries' cameras out).
+    public func speedCameras(_ placement: SNavPlacement?) -> SNavView {
+        var v = self
+        v.camerasPlacement = placement
+        return v
+    }
+
+    /// Speak the speed cameras (DESIGN N58: "Speed camera ahead", the average check's start and end); on by default,
+    /// only while cameras are on.
+    public func speedCameraVoice(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.cameraVoice = on
+        return v
+    }
+
+    /// Live traffic on the route (DESIGN N61–N64): on (the default) the route ahead coloured by congestion with an
+    /// icon per traffic event (a tap shows its card), the traffic lines spoken, and a note under the banner after a
+    /// reroute for traffic; off, none of it — the view turns the controller's live traffic off
+    /// (`NavController.setTrafficOnRoute(false)`, no request made). It may change while the view is shown; on while
+    /// guiding asks for a new route. Only when the server gives drivers live traffic (`NavRoute.driverTraffic`).
+    public func trafficOnRoute(_ on: Bool) -> SNavView {
+        var v = self
+        v.trafficOn = on
+        return v
+    }
+
+    var trafficOnRouteValue: Bool { trafficOn }
+    var speedometerValue: SNavPlacement? { speedometerPlacement }
+    var speedCamerasValue: SNavPlacement? { camerasPlacement }
+    var speedCameraVoiceValue: Bool { cameraVoice }
+
+    /// The speedometer and badge sit in the bottom row (N56): bottom left without a distance of the app's.
+    private var speedInRow: Bool { speedometerPlacement.map { $0.corner == .bottomLeft && $0.x == nil && $0.y == nil } ?? false }
+
     var recenterAfterValue: Double? { recenterAfterSeconds }
     var recenterPlacementValue: SNavRecenterPlacement? { recenterPlacement }
     var followingHandleValue: SNavFollowing? { followingHandle }
@@ -506,7 +611,8 @@ public struct SNavView: View {
     /// The commercial round's state now (lanes, exit, limit badge, offline, the way back, alternatives, free drive).
     var guidance: SNavGuidanceState {
         SNavGuidanceState(state: nav.state, progress: nav.progress, online: nav.online, speeding: nav.speeding,
-                          alternatives: nav.alternatives, miles: miles, alerted: model.alerted)
+                          alternatives: nav.alternatives, miles: miles, alerted: model.alerted, speedMps: nav.lastSpeed,
+                          cameras: camerasPlacement != nil)
     }
 
     /// The app's room at the bottom (`mapBottomInset`).
@@ -558,13 +664,22 @@ public struct SNavView: View {
             let side = SNavPanelMath.side(continuousOptions.arrivalPlacement, size: geo.size)
             let inset = mapInset(size: geo.size, side: side, bottom: bottomHeight, safeBottom: geo.safeAreaInsets.bottom)
             let g = guidance
+            let rowSpeed = speedInRow && (g.speedLimit != nil || g.speedometer != nil)
             ZStack(alignment: .bottom) {
                 map.ignoresSafeArea()
                     .onAppear { model.setInset(inset) }
                     .onChange(of: inset) { model.setInset($0) }
+                // A tap anywhere else closes the traffic card (N62).
+                if model.trafficCard != nil {
+                    Color.black.opacity(0.001).ignoresSafeArea().onTapGesture { model.dismissTraffic() }
+                }
                 VStack(spacing: 8) {
                     VStack(spacing: 8) {
                         if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
+                        if model.trafficNote && !g.freeDrive { SNavTrafficNoteView(text: texts.trafficReroute) }
+                        if let e = model.trafficCard {
+                            SNavTrafficCardView(card: SNavTrafficCard(e, texts: texts), texts: texts) { model.dismissTraffic() }
+                        }
                         if let lanes = g.lanes { HStack { SNavLaneStrip(lanes: lanes); Spacer() } }
                         if let deg = g.returnArrowDeg, let d = g.returnDistanceM {
                             SNavReturnCard(arrowDeg: deg, distance: texts.distance(d, miles: miles), texts: texts)
@@ -586,9 +701,9 @@ public struct SNavView: View {
                     Spacer()
                     // The limit badge and the controls, above the bottom area whatever its height (under the arrival
                     // panel when it is open over them).
-                    if g.speedLimit != nil || showsVoiceButton || exit != nil || (showsRecenter && recenterInControls) {
+                    if rowSpeed || showsVoiceButton || exit != nil || (showsRecenter && recenterInControls) {
                         HStack(alignment: .bottom) {
-                            if let limit = g.speedLimit { SNavSpeedBadge(limit: limit, texts: texts) }
+                            if rowSpeed { SNavSpeedCluster(limit: g.speedLimit, speed: g.speedometer, texts: texts) }
                             Spacer()
                             controls
                         }
@@ -624,9 +739,26 @@ public struct SNavView: View {
                                                  sheet: showsArrival && !side ? SNavPanelMath.restHeight(detent, height: continuousOptions.arrivalHeight, in: geo.size.height) : 0,
                                                  top: topHeight,
                                                  side: showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0,
-                                                 limit: g.speedLimit != nil)
+                                                 limit: rowSpeed)
                     SNavRecenterButton(texts: texts) { model.recenter() }
                         .padding(Self.recenterPadding(p, room: room))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
+                }
+                // The speedometer at the app's corner (N56), and the camera chip (N59), inside the room the panels leave.
+                let room = Self.recenterRoom(bottom: showsArrival && !side ? 0 : (g.freeDrive ? 0 : bottomHeight ?? CGFloat(Self.cardInset)),
+                                             sheet: showsArrival && !side ? SNavPanelMath.restHeight(detent, height: continuousOptions.arrivalHeight, in: geo.size.height) : 0,
+                                             top: topHeight,
+                                             side: showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0,
+                                             limit: false)
+                if !speedInRow, let p = speedometerPlacement, g.speedLimit != nil || g.speedometer != nil {
+                    SNavSpeedCluster(limit: g.speedLimit, speed: g.speedometer, texts: texts)
+                        .padding(Self.recenterPadding(p, room: room))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
+                }
+                if let p = camerasPlacement, let chip = g.camera {
+                    let cameraRoom = SNavRecenterRoom(bottom: room.bottom, top: room.top, trailing: room.trailing, limit: rowSpeed)
+                    SNavCameraChipView(chip: chip, distance: chip.distanceM.map { texts.distance($0, miles: miles) }, texts: texts)
+                        .padding(Self.recenterPadding(p, room: cameraRoom))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
                 }
             }
@@ -636,11 +768,17 @@ public struct SNavView: View {
             model.followingChanged = followingChanged
             model.connect(followingHandle)
             model.chime = chime
+            model.cameraVoice = cameraVoice
+            nav.setSpeedCameras(camerasPlacement != nil)
+            nav.setTrafficOnRoute(trafficOn)
             model.audioSession = setsAudioSession
             model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
             keepCorridor()
         }
         .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
+        .onChange(of: camerasPlacement != nil) { [nav] on in nav.setSpeedCameras(on) }
+        .onChange(of: cameraVoice) { model.cameraVoice = $0 }
+        .onChange(of: trafficOn) { [nav] on in nav.setTrafficOnRoute(on) }
         .onChange(of: followingHandle.map(ObjectIdentifier.init)) { _ in model.connect(followingHandle) }
         .onChange(of: voice) { on in
             // The app's own switch: followed unless the view is there already (a tap the app kept and gave back).
@@ -919,6 +1057,10 @@ public struct SNavRecenterPlacement: Equatable {
     public var isDefault: Bool { corner == .bottomRight && x == nil && y == nil }
 }
 
+/// A place over the guidance view (DESIGN N55, N56, N59): a corner and the distance from its edges — the
+/// back-to-the-vehicle button's, the speedometer's, the speed camera chip's. The same type as `SNavRecenterPlacement`.
+public typealias SNavPlacement = SNavRecenterPlacement
+
 /// The room the view's own panels take at each edge, for the button's place (N55).
 struct SNavRecenterRoom: Equatable {
     /// From the bottom edge: the bottom area (with its padding) or the open arrival panel, whichever is taller.
@@ -1034,6 +1176,32 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.recenterButton(newValue) }
     }
 
+    /// The speedometer and speed-limit badge's place, nil for neither (`SNavView.speedometer`, DESIGN N56); it may
+    /// change while guiding.
+    public var speedometer: SNavPlacement? {
+        get { rootView.speedometerValue }
+        set { rootView = rootView.speedometer(newValue) }
+    }
+
+    /// The speed camera chip's place, nil for no camera warnings (the default; `SNavView.speedCameras`, DESIGN
+    /// N57–N59); it may change while guiding.
+    public var speedCameras: SNavPlacement? {
+        get { rootView.speedCamerasValue }
+        set { rootView = rootView.speedCameras(newValue) }
+    }
+
+    /// Speak the speed cameras (`SNavView.speedCameraVoice`, DESIGN N58); default true.
+    public var speedCameraVoice: Bool {
+        get { rootView.speedCameraVoiceValue }
+        set { rootView = rootView.speedCameraVoice(newValue) }
+    }
+
+    /// Live traffic on the route (`SNavView.trafficOnRoute`, DESIGN N61–N64); default true.
+    public var trafficOnRoute: Bool {
+        get { rootView.trafficOnRouteValue }
+        set { rootView = rootView.trafficOnRoute(newValue) }
+    }
+
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
     /// one the app gave with `SNavView.following(_:)`).
     public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
@@ -1091,6 +1259,32 @@ public final class SNavNSView: NSHostingView<SNavView> {
         set { rootView = rootView.recenterButton(newValue) }
     }
 
+    /// The speedometer and speed-limit badge's place, nil for neither (`SNavView.speedometer`, DESIGN N56); it may
+    /// change while guiding.
+    public var speedometer: SNavPlacement? {
+        get { rootView.speedometerValue }
+        set { rootView = rootView.speedometer(newValue) }
+    }
+
+    /// The speed camera chip's place, nil for no camera warnings (the default; `SNavView.speedCameras`, DESIGN
+    /// N57–N59); it may change while guiding.
+    public var speedCameras: SNavPlacement? {
+        get { rootView.speedCamerasValue }
+        set { rootView = rootView.speedCameras(newValue) }
+    }
+
+    /// Speak the speed cameras (`SNavView.speedCameraVoice`, DESIGN N58); default true.
+    public var speedCameraVoice: Bool {
+        get { rootView.speedCameraVoiceValue }
+        set { rootView = rootView.speedCameraVoice(newValue) }
+    }
+
+    /// Live traffic on the route (`SNavView.trafficOnRoute`, DESIGN N61–N64); default true.
+    public var trafficOnRoute: Bool {
+        get { rootView.trafficOnRouteValue }
+        set { rootView = rootView.trafficOnRoute(newValue) }
+    }
+
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
     /// one the app gave with `SNavView.following(_:)`).
     public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
@@ -1143,6 +1337,32 @@ public final class SNavViewController: NSHostingController<SNavView> {
     public var recenterButton: SNavRecenterPlacement? {
         get { rootView.recenterPlacementValue }
         set { rootView = rootView.recenterButton(newValue) }
+    }
+
+    /// The speedometer and speed-limit badge's place, nil for neither (`SNavView.speedometer`, DESIGN N56); it may
+    /// change while guiding.
+    public var speedometer: SNavPlacement? {
+        get { rootView.speedometerValue }
+        set { rootView = rootView.speedometer(newValue) }
+    }
+
+    /// The speed camera chip's place, nil for no camera warnings (the default; `SNavView.speedCameras`, DESIGN
+    /// N57–N59); it may change while guiding.
+    public var speedCameras: SNavPlacement? {
+        get { rootView.speedCamerasValue }
+        set { rootView = rootView.speedCameras(newValue) }
+    }
+
+    /// Speak the speed cameras (`SNavView.speedCameraVoice`, DESIGN N58); default true.
+    public var speedCameraVoice: Bool {
+        get { rootView.speedCameraVoiceValue }
+        set { rootView = rootView.speedCameraVoice(newValue) }
+    }
+
+    /// Live traffic on the route (`SNavView.trafficOnRoute`, DESIGN N61–N64); default true.
+    public var trafficOnRoute: Bool {
+        get { rootView.trafficOnRouteValue }
+        set { rootView = rootView.trafficOnRoute(newValue) }
     }
 
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the

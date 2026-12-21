@@ -227,6 +227,164 @@ public struct Speeding: Equatable, Hashable, Sendable {
     public init(limitKph: Double, speedKph: Double) { self.limitKph = limitKph; self.speedKph = speedKph }
 }
 
+/// The kind of a speed camera (DESIGN N57).
+public enum NavCameraKind: String, Codable, Equatable, Hashable, Sendable {
+    /// A fixed speed camera.
+    case speed
+    /// Where an average speed check begins …
+    case averageStart = "average_start"
+    /// … and where it ends.
+    case averageEnd = "average_end"
+    /// A red-light camera.
+    case redLight = "red_light"
+}
+
+/// A speed camera ahead (DESIGN N57): `NavProgress.camera` and `NavEvent.speedCameraAhead`.
+public struct NavCamera: Codable, Equatable, Hashable, Sendable {
+    public var kind: NavCameraKind
+    /// The limit it enforces (km/h), nil when unknown.
+    public var limitKph: Double?
+    /// Along the route from the place (m).
+    public var distanceM: Double
+
+    public init(kind: NavCameraKind, limitKph: Double? = nil, distanceM: Double) {
+        self.kind = kind; self.limitKph = limitKph; self.distanceM = distanceM
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, limitKph = "limit_kph", distanceM = "distance_m" }
+}
+
+/// An average speed check the vehicle is in (DESIGN N57): `NavProgress.averageZone`.
+public struct NavAverageZone: Codable, Equatable, Hashable, Sendable {
+    /// The limit (km/h), nil when unknown.
+    public var limitKph: Double?
+    /// Along the route to its end (m), nil when its end is not on the route or road held.
+    public var distanceLeftM: Double?
+
+    public init(limitKph: Double? = nil, distanceLeftM: Double? = nil) { self.limitKph = limitKph; self.distanceLeftM = distanceLeftM }
+
+    enum CodingKeys: String, CodingKey { case limitKph = "limit_kph", distanceLeftM = "distance_left_m" }
+}
+
+/// A stretch's live traffic (DESIGN N62): how freely it flows.
+public enum NavCongestion: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case free, slow, heavy, closed
+
+    /// The map's colour of a stretch (DESIGN N62).
+    public var color: String {
+        switch self {
+        case .free: return "#34A853"
+        case .slow: return "#F9AB00"
+        case .heavy: return "#EA4335"
+        case .closed: return "#7A0010"
+        }
+    }
+}
+
+/// One stretch of live traffic along a leg's shape (DESIGN N62): shape indices `begin`…`end`, its level, nil where the
+/// answer has no data (not drawn).
+public struct NavCongestionStretch: Codable, Equatable, Hashable, Sendable {
+    public var begin: Int
+    public var end: Int
+    public var level: NavCongestion?
+
+    public init(_ begin: Int, _ end: Int, _ level: NavCongestion?) { self.begin = begin; self.end = end; self.level = level }
+
+    public init(from decoder: Decoder) throws {
+        var a = try decoder.unkeyedContainer()
+        begin = try a.decode(Int.self)
+        end = try a.decode(Int.self)
+        // An unknown level (a newer server's) is no data.
+        level = a.isAtEnd ? nil : ((try? a.decodeIfPresent(String.self)) ?? nil).flatMap(NavCongestion.init(rawValue:))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var a = encoder.unkeyedContainer()
+        try a.encode(begin)
+        try a.encode(end)
+        if let level { try a.encode(level.rawValue) } else { try a.encodeNil() }
+    }
+}
+
+/// A traffic event on the route (DESIGN N62): an icon on the map, its card on a tap. `kind` is Superroute's
+/// (`closure`, `incident`, `accident`, `works`, `roadworks`, `construction`, `condition`, …).
+public struct NavTrafficEvent: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var kind: String
+    public var severity: String?
+    public var lat: Double
+    public var lng: Double
+    /// The point of the leg's shape nearest the event.
+    public var shapeIndex: Int
+    public var leg: Int
+    public var title: String
+    public var description: String?
+    /// ISO 8601 times, either may be missing.
+    public var startsAt: String?
+    public var endsAt: String?
+    /// The delay it causes (s), nil unknown.
+    public var delayS: Double?
+
+    public init(id: String, kind: String, severity: String? = nil, lat: Double, lng: Double, shapeIndex: Int = 0, leg: Int = 0,
+                title: String, description: String? = nil, startsAt: String? = nil, endsAt: String? = nil, delayS: Double? = nil) {
+        self.id = id; self.kind = kind; self.severity = severity; self.lat = lat; self.lng = lng; self.shapeIndex = shapeIndex
+        self.leg = leg; self.title = title; self.description = description; self.startsAt = startsAt; self.endsAt = endsAt
+        self.delayS = delayS
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, severity, lat, lng, shapeIndex = "shape_index", leg, title, description
+        case startsAt = "starts_at", endsAt = "ends_at", delayS = "delay_s"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? ((try? c.decode(Int64.self, forKey: .id)).map(String.init) ?? "")
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? nil ?? ""
+        severity = (try? c.decodeIfPresent(String.self, forKey: .severity)) ?? nil
+        lat = try c.decode(Double.self, forKey: .lat)
+        lng = try c.decode(Double.self, forKey: .lng)
+        shapeIndex = (try? c.decodeIfPresent(Int.self, forKey: .shapeIndex)) ?? nil ?? 0
+        leg = (try? c.decodeIfPresent(Int.self, forKey: .leg)) ?? nil ?? 0
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil ?? ""
+        description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? nil
+        startsAt = (try? c.decodeIfPresent(String.self, forKey: .startsAt)) ?? nil
+        endsAt = (try? c.decodeIfPresent(String.self, forKey: .endsAt)) ?? nil
+        delayS = (try? c.decodeIfPresent(Double.self, forKey: .delayS)) ?? nil
+    }
+}
+
+/// The traffic event next ahead on the route (DESIGN N63): `NavProgress.trafficAhead`.
+public struct NavTrafficAhead: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var kind: String
+    public var title: String
+    /// Along the route from the place (m).
+    public var distanceM: Double
+    public var delayS: Double?
+
+    public init(id: String, kind: String, title: String, distanceM: Double, delayS: Double? = nil) {
+        self.id = id; self.kind = kind; self.title = title; self.distanceM = distanceM; self.delayS = delayS
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, title, distanceM = "distance_m", delayS = "delay_s" }
+}
+
+/// A traffic event came within a threshold along the route (DESIGN N63, `NavEvent.trafficAhead`): 2000 m, then 500 m.
+public struct NavTrafficAlert: Equatable, Hashable, Sendable {
+    public var id: String
+    public var kind: String
+    public var title: String
+    public var distanceM: Double
+    public var delayS: Double?
+    /// The threshold crossed (m): 2000 or 500.
+    public var thresholdM: Double
+
+    public init(id: String, kind: String, title: String, distanceM: Double, delayS: Double? = nil, thresholdM: Double) {
+        self.id = id; self.kind = kind; self.title = title; self.distanceM = distanceM; self.delayS = delayS; self.thresholdM = thresholdM
+    }
+}
+
 /// Roads to avoid (DESIGN N36), at start (`NavController.start(avoid:)`) and while guiding (`setAvoid`).
 public enum NavAvoid: String, Codable, CaseIterable, Sendable {
     case tolls, highways, ferries, unpaved

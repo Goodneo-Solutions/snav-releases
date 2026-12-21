@@ -27,6 +27,14 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// Speak "Return to the route" (sNav's own line, in the route's language, after the text being spoken) when the
     /// vehicle is off the route with no connection (DESIGN N34).
     public var speakReturnToRoute = true
+    /// Speak speed cameras (DESIGN N58): "Speed camera ahead" (with the limit when known), "Average speed check",
+    /// "End of average speed check", once per camera, after the text being spoken. Only when the controller gives
+    /// camera events, that is with speed cameras on (`NavController.setSpeedCameras(true)`); default true.
+    public var speedCameraVoice = true
+    /// Speak traffic events ahead on the route (DESIGN N63): "Road closed ahead", "Accident ahead", "Road works ahead",
+    /// "Slow traffic ahead" by the event's kind, at 2 km and again at 500 m, after the text being spoken. Only while
+    /// live traffic is on (`NavController.trafficOnRoute`); default true.
+    public var trafficVoice = true
     public private(set) var voice: AVSpeechSynthesisVoice?
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -35,6 +43,10 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private var chosen: [String: AVSpeechSynthesisVoice] = [:]
     private var choosing: Set<String> = []
     private var bag = Set<AnyCancellable>()
+    /// The lines given to the voice, in order (tests).
+    private(set) var said: [String] = []
+    /// Lines recorded, never spoken (tests).
+    var silent = false
 
     /// `audioSession` false: the audio session is the app's, sNav never sets, activates or gives it back.
     public init(nav: NavController, audioSession: Bool = true) {
@@ -53,6 +65,15 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         nav.onReturnToRoute.sink { [weak self] _ in
             guard let self, self.speakReturnToRoute else { return }
             self.say(SNavTexts(language: self.nav.route?.language ?? "en-US").returnToRoute, interrupt: false)
+        }.store(in: &bag)
+        nav.onSpeedCameraAhead.sink { [weak self] c in
+            guard let self, self.speedCameraVoice else { return }
+            let t = SNavTexts(language: self.nav.route?.language ?? "en-US")
+            self.say(t.speedCameraLine(c, miles: self.nav.units == "miles"), interrupt: false)
+        }.store(in: &bag)
+        nav.onTrafficAhead.sink { [weak self] t in
+            guard let self, self.trafficVoice, self.nav.trafficOnRoute else { return }
+            self.say(SNavTexts(language: self.nav.route?.language ?? "en-US").trafficLine(kind: t.kind), interrupt: false)
         }.store(in: &bag)
         prepare(nav.route?.language ?? navLanguageForDevice())
     }
@@ -79,6 +100,8 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// after it (sNav's own lines in continuous mode never cut off a maneuver).
     public func say(_ text: String, interrupt: Bool = true) {
         guard !muted, !text.isEmpty else { return }
+        said.append(text)
+        if silent { return }
         let lang = nav.route?.language ?? "en-US"
         prepare(lang)
         // Until the clearest voice is found (listing the voices can hold the thread for long the first time): the

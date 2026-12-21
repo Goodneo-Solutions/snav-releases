@@ -47,6 +47,11 @@ public final class NavController: ObservableObject {
     /// A long straight stretch (N49; only with `NavOptions.power` saving): the map draws less often, and the app may
     /// slow its own work — its location updates are its own, sNav never changes them. `onCalm` on a change.
     @Published public private(set) var calm = false
+    /// Speed cameras on (DESIGN N57, N58): `NavOptions.speedCameras` at first, then as `setSpeedCameras` sets it.
+    @Published public private(set) var speedCameras = false
+    /// Live traffic on the route (DESIGN N61): `NavOptions.trafficOnRoute` at first, then as `setTrafficOnRoute` sets it.
+    /// Off, the map draws no congestion or traffic icons and no traffic line is spoken.
+    @Published public private(set) var trafficOnRoute = true
 
     /// The core's clock (N33, N34): while guiding or in free drive the controller calls `tick` once a second on the
     /// fixes' clock (the last fix's time plus the time since it came). Off: the app calls `tick` itself.
@@ -91,6 +96,8 @@ public final class NavController: ObservableObject {
             throw NavRouteError("sNav: the options cannot be read")
         }
         self.core = core
+        self.speedCameras = options.speedCameras
+        self.trafficOnRoute = options.trafficOnRoute
     }
 
     // MARK: events
@@ -133,6 +140,12 @@ public final class NavController: ObservableObject {
     /// A progress report for Superroute (N47): its body, as the router posts it (`NavRouter.sendProgress`). Only while
     /// guiding a route of Superroute's driver endpoint.
     public var onReport: AnyPublisher<JSONValue, Never> { pick { if case .report(let b) = $0 { return b }; return nil } }
+    /// A speed camera within `NavOptions.cameraWarnM` (N57): once per camera, only with speed cameras on.
+    public var onSpeedCameraAhead: AnyPublisher<NavCamera, Never> { pick { if case .speedCameraAhead(let c) = $0 { return c }; return nil } }
+    /// The camera last shown is passed or no longer ahead (N57).
+    public var onSpeedCameraPassed: AnyPublisher<NavCameraKind, Never> { pick { if case .speedCameraPassed(let k) = $0 { return k }; return nil } }
+    /// A traffic event on the route within 2000 m, then 500 m (DESIGN N63): only with live traffic on.
+    public var onTrafficAhead: AnyPublisher<NavTrafficAlert, Never> { pick { if case .trafficAhead(let t) = $0 { return t }; return nil } }
     /// `calm` each time it changes (N49).
     public var onCalm: AnyPublisher<Bool, Never> { calmSubject.eraseToAnyPublisher() }
     /// Every route request that failed (the first route, a reroute, a traffic check), with its cause: `lastRouteError`
@@ -237,6 +250,34 @@ public final class NavController: ObservableObject {
         guard !disposed, let body = try? JSONEncoder().encode(avoid.map(\.rawValue)) else { return }
         self.avoid = avoid
         handle(core.setAvoid(body))
+    }
+
+    /// Speed cameras on or off (DESIGN N57, N58), also while guiding: on, the progress carries `camera` /
+    /// `averageZone` and `onSpeedCameraAhead` / `onSpeedCameraPassed` come; off (the default), nothing about cameras.
+    public func setSpeedCameras(_ on: Bool) {
+        guard !disposed, on != speedCameras else { return }
+        speedCameras = on
+        handle(core.setSpeedCameras(on))
+    }
+
+    /// Live traffic on the route on or off (DESIGN N61), also while guiding: on (the default), a new route is asked for
+    /// with live traffic (its congestion and events then come with the route); off, the route held loses its traffic
+    /// at once (`trafficOnRoute` false: the map takes its colours and icons away) and no request is made.
+    public func setTrafficOnRoute(_ on: Bool) {
+        guard !disposed, on != trafficOnRoute else { return }
+        trafficOnRoute = on
+        handle(core.setTrafficOnRoute(on))
+        if !on {
+            // The core clears its own copy and says nothing: the route and progress held here lose theirs too.
+            if var r = route {
+                for i in r.legs.indices { r.legs[i].congestion = []; r.legs[i].trafficEvents = [] }
+                route = r
+            }
+            if var p = progress, p.trafficAhead != nil {
+                p.trafficAhead = nil
+                progress = p
+            }
+        }
     }
 
     /// The fixes' clock now: the last fix's time plus the time since it came; nil before the first fix.
@@ -456,7 +497,7 @@ public final class NavController: ObservableObject {
                 send(samples)
             case .report(let body):
                 sendReport(body)
-            case .announcement, .returnToRoute, .unknown:
+            case .announcement, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .unknown:
                 break
             }
             // The stops' states before the event goes out, so a subscriber reads them as the event left them.

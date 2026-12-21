@@ -57,3 +57,17 @@
 "snav.car.skipped" = "Kihagyva";
 "snav.car.at_stop" = "A megállónál";
 "snav.car.close" = "Bezárás";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "Sebességmérő kamera előttünk";
+"snav.speed_camera_ahead_limit" = "Sebességmérő kamera előttünk, korlátozás %d";
+"snav.average_speed_check" = "Szakaszos sebességmérés";
+"snav.average_speed_check_end" = "Szakaszos sebességmérés vége";
+"snav.red_light_camera_ahead" = "Pirosjelzés-figyelő kamera előttünk";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "Baleset előttünk";
+"snav.traffic_closed_ahead" = "Útlezárás előttünk";
+"snav.traffic_works_ahead" = "Útépítés előttünk";
+"snav.traffic_slow_ahead" = "Lassú forgalom előttünk";
+"snav.traffic_reroute" = "Gyorsabb útvonal: forgalom előttünk";

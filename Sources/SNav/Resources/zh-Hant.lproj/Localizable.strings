@@ -57,3 +57,17 @@
 "snav.car.skipped" = "已略過";
 "snav.car.at_stop" = "已到站";
 "snav.car.close" = "關閉";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "前方有測速照相";
+"snav.speed_camera_ahead_limit" = "前方有測速照相，速限%d";
+"snav.average_speed_check" = "區間測速";
+"snav.average_speed_check_end" = "區間測速結束";
+"snav.red_light_camera_ahead" = "前方有闖紅燈照相";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "前方發生事故";
+"snav.traffic_closed_ahead" = "前方道路封閉";
+"snav.traffic_works_ahead" = "前方道路施工";
+"snav.traffic_slow_ahead" = "前方車流緩慢";
+"snav.traffic_reroute" = "更快路線：前方路況壅塞";

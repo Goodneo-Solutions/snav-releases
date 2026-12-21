@@ -57,3 +57,17 @@
 "snav.car.skipped" = "Preskočená";
 "snav.car.at_stop" = "Na zastávke";
 "snav.car.close" = "Zavrieť";
+
+/* Speed cameras (DESIGN N57–N59) */
+"snav.speed_camera_ahead" = "Rýchlostný radar pred vami";
+"snav.speed_camera_ahead_limit" = "Rýchlostný radar pred vami, limit %d";
+"snav.average_speed_check" = "Úsekové meranie rýchlosti";
+"snav.average_speed_check_end" = "Koniec úsekového merania rýchlosti";
+"snav.red_light_camera_ahead" = "Kamera na červenú pred vami";
+
+/* Live traffic on the route (DESIGN N61–N64) */
+"snav.traffic_accident_ahead" = "Nehoda pred vami";
+"snav.traffic_closed_ahead" = "Uzavretá cesta pred vami";
+"snav.traffic_works_ahead" = "Práce na ceste pred vami";
+"snav.traffic_slow_ahead" = "Pomalá premávka pred vami";
+"snav.traffic_reroute" = "Rýchlejšia trasa: premávka pred vami";
