@@ -109,7 +109,8 @@ public struct SNavGuidanceState: Equatable {
         self.alternatives = (state == .guiding || state == .rerouting) ? alternatives : []
         guard let p = progress else { return }
         if let kph = p.speedLimitKph, kph > 0 { speedLimit = SNavSpeedLimit(kph: kph, miles: miles, speeding: speeding != nil) }
-        if state == .guiding || state == .freeDrive || state == .rerouting {
+        // On a bicycle or on foot (DESIGN N85): no speedometer (the core gives no limit, cameras or lanes then).
+        if (state == .guiding || state == .freeDrive || state == .rerouting) && !p.slowCosting {
             speedometer = SNavSpeedometer(metresPerSecond: speedMps, miles: miles, speeding: speeding != nil)
         }
         if cameras { camera = SNavCameraChip(progress: p, miles: miles, speeding: speeding != nil) }
@@ -615,6 +616,8 @@ extension SNavSettings {
 struct SNavSettingsSheet: View {
     let settings: SNavSettings
     let traffic: Bool
+    /// The truck's profile (DESIGN N86), under the title; nil for none.
+    var truck: String? = nil
     let texts: SNavTexts
     let onChange: (SNavSettingsRow, Bool) -> Void
     let close: () -> Void
@@ -629,6 +632,7 @@ struct SNavSettingsSheet: View {
                     .accessibilityHidden(true)
                 Text(texts.settings).font(.system(size: 18, weight: .bold)).padding(.bottom, 6)
                     .accessibilityAddTraits(.isHeader)
+                if let truck { SNavTruckChipView(text: truck).padding(.bottom, 6) }
                 ForEach(SNavSettingsRow.shown(settings, traffic: traffic), id: \.self) { row in
                     Toggle(row.label(texts), isOn: Binding(get: { settings[row] }, set: { onChange(row, $0) }))
                         .font(.system(size: 16))

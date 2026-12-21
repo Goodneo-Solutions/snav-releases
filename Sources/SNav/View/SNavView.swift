@@ -208,10 +208,26 @@ final class SNavViewModel: ObservableObject {
         if trafficCard != nil { trafficCard = nil }
     }
 
+    /// The map's height (points), for the junction view's zoom (N81).
+    var viewHeight = 0.0 {
+        didSet { binding?.viewHeight = viewHeight }
+    }
+    /// The junction view (DESIGN N81): the view's `junctionView`, now and for a binding made later.
+    var junctionView = true {
+        didSet { binding?.junctionView = junctionView }
+    }
+    /// The junction view shows now (the binding's): the view shows its junction card meanwhile (N82).
+    @Published private(set) var junctionShowing = false
+
     func bind(_ surface: SNavMapSurface, nav: NavController, bottomInset: Double, opensAtVehicle: Bool = true) {
         guard binding == nil else { return }
         let b = SNavMapBinding(surface: surface, nav: nav)
         b.opensAtVehicle = opensAtVehicle
+        b.junctionView = junctionView
+        b.viewHeight = viewHeight
+        b.onJunctionChange.receive(on: DispatchQueue.main).sink { [weak self] on in
+            if self?.junctionShowing != on { self?.junctionShowing = on }
+        }.store(in: &followingBag)
         b.topInset = topInset
         b.onOverviewChange.sink { [weak self] o in self?.overviewChanged(o) }.store(in: &followingBag)
         b.onTrafficSelected.sink { [weak self] e in self?.trafficCard = e }.store(in: &followingBag)
@@ -367,6 +383,9 @@ public struct SNavView: View {
     private var showsCommandBanner = true
     private var commandBannerContent: ((NavConnectCommand, @escaping () -> Void) -> AnyView)?
     private var leavesOnEnd = true
+    private var junctionViewOn = true
+    private var showsJunctionCard = true
+    private var junctionCardContent: ((SNavJunction) -> AnyView)?
     @StateObject private var model = SNavViewModel()
     @StateObject private var commands = SNavCommandBannerModel()
     @State private var approachFolded = false
@@ -513,6 +532,45 @@ public struct SNavView: View {
 
     var commandBannerShown: Bool { showsCommandBanner }
     var exitOnEndValue: Bool { leavesOnEnd }
+
+    // MARK: the junction ahead (DESIGN N81, N82)
+
+    /// The junction view (N81): while the map follows the vehicle and the next maneuver is a ramp, an exit, a fork, a
+    /// merge or a roundabout's entry near enough (`NavProgress.junction`), the camera zooms in on it and the next 200 m
+    /// and pitches to 50°, then goes back to following. Default true; false: exactly 0.2.22's camera (and no card).
+    public func junctionView(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.junctionViewOn = on
+        return v
+    }
+
+    /// The junction card under the banner while the junction view shows (N82): the lanes large, the exit plate and
+    /// the toward names, or a roundabout's ring with its way out and "2nd exit". Default true.
+    public func junctionCard(_ shown: Bool = true) -> SNavView {
+        var v = self
+        v.showsJunctionCard = shown
+        return v
+    }
+
+    /// The app's own junction card in place of the built-in one (shown while the junction view shows, N82).
+    public func junctionCardBuilder<Content: View>(@ViewBuilder _ content: @escaping (SNavJunction) -> Content) -> SNavView {
+        var v = self
+        v.junctionCardContent = { AnyView(content($0)) }
+        return v
+    }
+
+    var junctionViewValue: Bool { junctionViewOn }
+    var junctionCardShown: Bool { showsJunctionCard }
+
+    /// The junction the card shows now (N82): only while the junction view shows; nil when there is nothing to draw.
+    var junctionNow: SNavJunction? {
+        guard junctionViewOn, showsJunctionCard, model.junctionShowing, let r = nav.route, let p = nav.progress,
+              nav.state == .guiding else { return nil }
+        return SNavJunction(route: r, progress: p, texts: texts)
+    }
+
+    /// The side chip with the banner (N80): while the next maneuver is the leg's arrival.
+    var bannerSide: String? { nav.state == .guiding ? SNavArrivalSide.banner(route: nav.route, progress: nav.progress) : nil }
 
     /// Called once per run when it ended: the last stop finished and the state `arrived`. Not for a view shown on a
     /// controller already arrived; told again after a new run. Read when the view appears.
@@ -821,6 +879,11 @@ public struct SNavView: View {
         return [SNavChoice(texts.goBack) { _ in }, SNavChoice(texts.skip) { nav.skipStop($0.id) }]
     }
 
+    /// The truck's profile (DESIGN N86): from the progress's vehicle, else the route's; nil unless a truck with figures.
+    var truckProfile: String? {
+        texts.truckProfile(nav.progress?.vehicle ?? nav.route?.vehicle, costing: nav.progress.flatMap { $0.costing.isEmpty ? nil : $0.costing }, miles: miles)
+    }
+
     private var next: NavManeuver? {
         guard let p = nav.progress, let r = nav.route else { return nil }
         return SNavMapPlan.nextManeuver(r, p)
@@ -848,7 +911,8 @@ public struct SNavView: View {
             let showsOverview = showsOverviewButton && !g.freeDrive && nav.route != nil
             ZStack(alignment: .bottom) {
                 map.ignoresSafeArea()
-                    .onAppear { model.setInset(inset); model.setTopInset(Double(topHeight)) }
+                    .onAppear { model.setInset(inset); model.setTopInset(Double(topHeight)); model.viewHeight = Double(geo.size.height) }
+                    .onChange(of: geo.size.height) { model.viewHeight = Double($0) }
                     .onChange(of: inset) { model.setInset($0) }
                     .onChange(of: topHeight) { model.setTopInset(Double($0)) }
                 // A tap anywhere else closes the traffic card (N62).
@@ -865,11 +929,22 @@ public struct SNavView: View {
                             }
                         }
                         if g.freeDrive { freeDriveBanner(g) } else if !banner.isEmpty { bannerView(g) }
+                        if let j = junctionNow {
+                            if let junctionCardContent { junctionCardContent(j) } else { SNavJunctionCard(junction: j, texts: texts) }
+                        }
                         if model.trafficNote && !g.freeDrive { SNavTrafficNoteView(text: texts.trafficReroute) }
+                        // The truck's profile in the overview (DESIGN N86).
+                        if model.overviewing, let truck = truckProfile { HStack { SNavTruckChipView(text: truck); Spacer() } }
+                        // The limit ahead from 1 km (DESIGN N87).
+                        if !g.freeDrive, let p = nav.progress, let chip = SNavRestrictionChip(progress: p, miles: miles, texts: texts) {
+                            HStack { SNavRestrictionChipView(chip: chip, distance: texts.distance(chip.distanceM, miles: miles)); Spacer() }
+                        }
                         if let e = model.trafficCard {
                             SNavTrafficCardView(card: SNavTrafficCard(e, texts: texts), texts: texts) { model.dismissTraffic() }
                         }
-                        if let lanes = g.lanes { HStack { SNavLaneStrip(lanes: lanes); Spacer() } }
+                        if let lanes = g.lanes, junctionNow?.lanes == nil || junctionCardContent != nil {
+                            HStack { SNavLaneStrip(lanes: lanes); Spacer() }
+                        }
                         if let deg = g.returnArrowDeg, let d = g.returnDistanceM {
                             SNavReturnCard(arrowDeg: deg, distance: texts.distance(d, miles: miles), texts: texts)
                         }
@@ -913,6 +988,7 @@ public struct SNavView: View {
                 if showsArrival {
                     let panel = SNavArrivalPanel(stops: nav.awaiting, texts: texts, height: continuousOptions.arrivalHeight, side: side,
                                                  size: geo.size, content: arrivalContent,
+                                                 arrivalSide: SNavArrivalSide.arrival(route: nav.route, progress: nav.progress),
                                                  complete: { [nav] in nav.completeStops($0.map(\.id)) },
                                                  skip: { [nav] in for s in $0 { nav.skipStop(s.id) } },
                                                  detent: $detent)
@@ -956,7 +1032,7 @@ public struct SNavView: View {
                 }
                 // Settings while driving (N70), over everything.
                 if model.settingsOpen {
-                    SNavSettingsSheet(settings: settingsNow, traffic: trafficRowShown, texts: texts,
+                    SNavSettingsSheet(settings: settingsNow, traffic: trafficRowShown, truck: truckProfile, texts: texts,
                                       onChange: { applySetting($0, $1) }, close: { model.settingsOpen = false })
                         .transition(.move(edge: .bottom))
                 }
@@ -964,6 +1040,7 @@ public struct SNavView: View {
         }
         .onAppear {
             model.recenterAfterS = recenterAfterSeconds
+            model.junctionView = junctionViewOn
             model.overviewChangedHandler = overviewChanged
             model.settingsChanged = settingsChanged
             model.followingChanged = followingChanged
@@ -975,6 +1052,7 @@ public struct SNavView: View {
             model.audioSession = setsAudioSession
             model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
             commands.enabled = showsCommandBanner
+            commands.routeRestrictedText = texts.routeRestricted
             commands.exitOnEnd = leavesOnEnd
             commands.exit = exit
             commands.waitSaid = { [weak model] text in
@@ -985,6 +1063,7 @@ public struct SNavView: View {
             keepCorridor()
         }
         .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
+        .onChange(of: junctionViewOn) { model.junctionView = $0 }
         .onChange(of: camerasNow != nil) { [nav] on in nav.setSpeedCameras(on) }
         .onChange(of: cameraVoiceNow) { model.cameraVoice = $0 }
         .onChange(of: trafficNow) { [nav] on in nav.setTrafficOnRoute(on) }
@@ -1154,6 +1233,7 @@ public struct SNavView: View {
                 Text(banner)
                     .font(.system(size: 18, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                if let side = bannerSide { SNavSideChip(side: side, texts: texts) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if g.offline { offlineTag }
@@ -1487,6 +1567,23 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.exitOnEnd(newValue) }
     }
 
+    /// The junction view (`SNavView.junctionView`, DESIGN N81); default true, false: 0.2.22's camera.
+    public var junctionView: Bool {
+        get { rootView.junctionViewValue }
+        set { rootView = rootView.junctionView(newValue) }
+    }
+
+    /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.
+    public var junctionCard: Bool {
+        get { rootView.junctionCardShown }
+        set { rootView = rootView.junctionCard(newValue) }
+    }
+
+    /// The app's own junction card (`SNavView.junctionCardBuilder`, DESIGN N82), drawn by a UIKit / AppKit view.
+    public func setJunctionCard<V: View>(@ViewBuilder _ content: @escaping (SNavJunction) -> V) {
+        rootView = rootView.junctionCardBuilder(content)
+    }
+
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
     public var trafficOnRouteAllowed: Bool {
         get { rootView.trafficOnRouteAllowedValue }
@@ -1603,6 +1700,23 @@ public final class SNavNSView: NSHostingView<SNavView> {
         set { rootView = rootView.exitOnEnd(newValue) }
     }
 
+    /// The junction view (`SNavView.junctionView`, DESIGN N81); default true, false: 0.2.22's camera.
+    public var junctionView: Bool {
+        get { rootView.junctionViewValue }
+        set { rootView = rootView.junctionView(newValue) }
+    }
+
+    /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.
+    public var junctionCard: Bool {
+        get { rootView.junctionCardShown }
+        set { rootView = rootView.junctionCard(newValue) }
+    }
+
+    /// The app's own junction card (`SNavView.junctionCardBuilder`, DESIGN N82), drawn by a UIKit / AppKit view.
+    public func setJunctionCard<V: View>(@ViewBuilder _ content: @escaping (SNavJunction) -> V) {
+        rootView = rootView.junctionCardBuilder(content)
+    }
+
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
     public var trafficOnRouteAllowed: Bool {
         get { rootView.trafficOnRouteAllowedValue }
@@ -1714,6 +1828,23 @@ public final class SNavViewController: NSHostingController<SNavView> {
     public var exitOnEnd: Bool {
         get { rootView.exitOnEndValue }
         set { rootView = rootView.exitOnEnd(newValue) }
+    }
+
+    /// The junction view (`SNavView.junctionView`, DESIGN N81); default true, false: 0.2.22's camera.
+    public var junctionView: Bool {
+        get { rootView.junctionViewValue }
+        set { rootView = rootView.junctionView(newValue) }
+    }
+
+    /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.
+    public var junctionCard: Bool {
+        get { rootView.junctionCardShown }
+        set { rootView = rootView.junctionCard(newValue) }
+    }
+
+    /// The app's own junction card (`SNavView.junctionCardBuilder`, DESIGN N82), drawn by a UIKit / AppKit view.
+    public func setJunctionCard<V: View>(@ViewBuilder _ content: @escaping (SNavJunction) -> V) {
+        rootView = rootView.junctionCardBuilder(content)
     }
 
     /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.

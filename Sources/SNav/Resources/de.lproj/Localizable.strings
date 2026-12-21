@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Baustelle voraus";
 "snav.traffic_slow_ahead" = "Stockender Verkehr voraus";
 "snav.traffic_reroute" = "Schnellere Route: Verkehr voraus";
+"snav.arrival_left" = "Links";
+"snav.arrival_right" = "Rechts";
+"snav.roundabout_exit" = "%@. Ausfahrt";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Gefahrgut";
+"snav.restriction_height" = "Höhenbegrenzung %@ voraus. Ihr Fahrzeug ist höher.";
+"snav.restriction_width" = "Breitenbegrenzung %@ voraus. Ihr Fahrzeug ist breiter.";
+"snav.restriction_length" = "Längenbegrenzung %@ voraus. Ihr Fahrzeug ist länger.";
+"snav.restriction_weight" = "Gewichtsbegrenzung %@ voraus. Ihr Fahrzeug ist schwerer.";
+"snav.restriction_axle_load" = "Achslastbegrenzung %@ voraus. Ihr Fahrzeug ist schwerer.";
+"snav.restriction_other" = "Gesperrte Straße voraus. Ihr Fahrzeug ist nicht zugelassen.";
+"snav.route_restricted" = "Diese Route nutzt eine Straße, die Ihr Fahrzeug nicht befahren darf.";
+"snav.unit_metres" = "%@ Meter";
+"snav.unit_feet" = "%@ Fuß";
+"snav.unit_tonnes" = "%@ Tonnen";
+"snav.unit_tons" = "%@ US-Tonnen";

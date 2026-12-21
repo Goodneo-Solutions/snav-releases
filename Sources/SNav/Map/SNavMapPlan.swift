@@ -45,6 +45,27 @@ public struct SNavMapPlan: Equatable {
         })
     }
 
+    // MARK: the vehicle (N88)
+
+    /// The stretches the route's vehicle may not take (DESIGN N88: `exceeds`) from leg `from` on, as lines; an empty
+    /// collection when there are none.
+    public static func restricted(_ route: NavRoute, from leg: Int = 0) -> JSONValue {
+        var lines: [JSONValue] = []
+        for (i, l) in route.legs.enumerated() where i >= leg {
+            for r in l.restrictions where r.exceeds {
+                let b = max(0, r.begin), e = min(r.end, l.shape.count - 1)
+                guard e > b else { continue }
+                lines.append(.object([
+                    "type": .string("Feature"),
+                    "properties": .object(["restricted": .bool(true)]),
+                    "geometry": .object(["type": .string("LineString"),
+                                         "coordinates": .array(l.shape[b...e].map { .array([.number($0.lng), .number($0.lat)]) })]),
+                ]))
+            }
+        }
+        return collection(lines)
+    }
+
     // MARK: live traffic (N62)
 
     /// The route's live traffic from leg `from` on (DESIGN N62), one collection of lines per level (the levels with no
@@ -264,5 +285,58 @@ public struct SNavMapPlan: Equatable {
         guard !leg.cum.isEmpty else { return nil }
         let at = leg.cum[max(0, min(next.beginShapeIndex, leg.cum.count - 1))]
         return (max(0, min(leg.shapeM, at - before)), max(0, min(leg.shapeM, at + after)))
+    }
+
+    // MARK: junction view (N81)
+
+    /// The tracking camera's zoom for the junction view (DESIGN N81): nil unless the core marks the next maneuver as a
+    /// junction (`p.junction`). The zoom puts the maneuver's point and the next `afterM` metres of the leg in the part
+    /// of the map ahead of the vehicle (the view's height less the insets; the vehicle sits low), no closer than
+    /// `maxZoom` nor farther than `minZoom`. The camera keeps following the vehicle along its course (the approach).
+    public static func junctionZoom(_ route: NavRoute, _ p: NavProgress, viewHeight: Double, topInset: Double,
+                                    bottomInset: Double, pitch: Double, maxZoom: Double, minZoom: Double = 13,
+                                    afterM: Double = 200) -> Double? {
+        guard p.junction, let next = nextManeuver(route, p), next.isJunction else { return nil }
+        let pts = junctionPoints(route, p, afterM: afterM)
+        guard !pts.isEmpty else { return nil }
+        let here = p.snapped.point
+        let far = pts.map { metres(here, $0) }.max() ?? 0
+        let height = (viewHeight > 0 ? viewHeight : 700) - topInset - bottomInset
+        // The part ahead of the vehicle; a pitched map shows more ground there than a flat one.
+        let ahead = max(120, height * 0.7) * (pitch > 0 ? 1 + min(pitch, 60) / 60 : 1)
+        let metresPerPoint = max(far, 60) * 1.15 / ahead
+        let z = log2(40_075_016.686 * cos(here.lat * .pi / 180) / (512 * metresPerPoint))
+        return min(maxZoom, max(minZoom, z.isFinite ? z : maxZoom))
+    }
+
+    /// The junction's point (the next maneuver's) and the leg's shape for `afterM` metres after it (N81).
+    public static func junctionPoints(_ route: NavRoute, _ p: NavProgress, afterM: Double = 200) -> [LngLat] {
+        guard let next = nextManeuver(route, p) else { return [] }
+        let leg = route.legs[p.leg]
+        guard !leg.shape.isEmpty else { return [] }
+        let b = max(0, min(next.beginShapeIndex, leg.shape.count - 1))
+        var out = [leg.shape[b]]
+        var d = 0.0
+        var i = b
+        while i + 1 < leg.shape.count && d < afterM {
+            let step = metres(leg.shape[i], leg.shape[i + 1])
+            if d + step >= afterM {
+                let f = step > 0 ? (afterM - d) / step : 0
+                let a = leg.shape[i], c = leg.shape[i + 1]
+                out.append(LngLat(lng: a.lng + (c.lng - a.lng) * f, lat: a.lat + (c.lat - a.lat) * f))
+                break
+            }
+            d += step
+            i += 1
+            out.append(leg.shape[i])
+        }
+        return out
+    }
+
+    static func metres(_ a: LngLat, _ b: LngLat) -> Double {
+        let r = 6_371_008.8, f1 = a.lat * .pi / 180, f2 = b.lat * .pi / 180
+        let df = f2 - f1, dl = (b.lng - a.lng) * .pi / 180
+        let h = sin(df / 2) * sin(df / 2) + cos(f1) * cos(f2) * sin(dl / 2) * sin(dl / 2)
+        return 2 * r * asin(min(1, sqrt(h)))
     }
 }

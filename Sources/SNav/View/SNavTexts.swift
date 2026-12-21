@@ -87,6 +87,29 @@ public struct SNavTexts {
     public var trafficWorksAhead: String
     public var trafficSlowAhead: String
     public var trafficReroute: String
+    /// The side of the stop (DESIGN N80): "On the left", "On the right".
+    public var arrivalLeft: String
+    public var arrivalRight: String
+    /// A roundabout's exit (DESIGN N82): "2nd exit", the number given as an ordinal in the labels' language.
+    public var roundaboutExit: (Int) -> String
+    /// The vehicle (DESIGN N86–N88): "Hazmat" on the truck's chip and a dangerous-goods sign; the lines said for a
+    /// stretch the vehicle exceeds, each with the figure in words ("Height limit %@ ahead. Your vehicle is higher.");
+    /// "Restricted road ahead. …" for dangerous goods and trucks; the line of a route that uses such a road.
+    public var hazmat: String
+    public var restrictionHeight: (String) -> String
+    public var restrictionWidth: (String) -> String
+    public var restrictionLength: (String) -> String
+    public var restrictionWeight: (String) -> String
+    public var restrictionAxleLoad: (String) -> String
+    public var restrictionOther: String
+    public var routeRestricted: String
+    /// The figures in words: "%@ metres", "%@ feet", "%@ tonnes", "%@ tons" (US tons).
+    public var unitMetres: (String) -> String
+    public var unitFeet: (String) -> String
+    public var unitTonnes: (String) -> String
+    public var unitTons: (String) -> String
+    /// The figures spoken with a decimal comma (every label language but English and Chinese).
+    public var decimalComma: Bool
     public var locale: Locale
     /// The car screen's labels (DESIGN N44): its settings, the stop card, the list of stops.
     public var car: SNavCarTexts
@@ -155,8 +178,50 @@ public struct SNavTexts {
         trafficWorksAhead = t("snav.traffic_works_ahead")
         trafficSlowAhead = t("snav.traffic_slow_ahead")
         trafficReroute = t("snav.traffic_reroute")
+        arrivalLeft = t("snav.arrival_left")
+        arrivalRight = t("snav.arrival_right")
+        let exitFormat = t("snav.roundabout_exit")
+        let lang = (b.bundlePath as NSString).lastPathComponent.replacingOccurrences(of: ".lproj", with: "")
+        roundaboutExit = { String(format: exitFormat, SNavTexts.ordinal($0, language: lang)) }
+        hazmat = t("snav.hazmat")
+        func f(_ k: String) -> (String) -> String { let format = t(k); return { String(format: format, $0) } }
+        restrictionHeight = f("snav.restriction_height")
+        restrictionWidth = f("snav.restriction_width")
+        restrictionLength = f("snav.restriction_length")
+        restrictionWeight = f("snav.restriction_weight")
+        restrictionAxleLoad = f("snav.restriction_axle_load")
+        restrictionOther = t("snav.restriction_other")
+        routeRestricted = t("snav.route_restricted")
+        unitMetres = f("snav.unit_metres")
+        unitFeet = f("snav.unit_feet")
+        unitTonnes = f("snav.unit_tonnes")
+        unitTons = f("snav.unit_tons")
+        let l = lang.lowercased()
+        decimalComma = !(l.hasPrefix("en") || l.hasPrefix("zh") || l == "base")
         locale = Locale(identifier: language)
         car = SNavCarTexts(t)
+    }
+
+    /// The side chip's label (N80) for `side` ("left" / "right"); nil for anything else.
+    public func arrivalSide(_ side: String?) -> String? {
+        switch side {
+        case "left": return arrivalLeft
+        case "right": return arrivalRight
+        default: return nil
+        }
+    }
+
+    /// `n` as the ordinal `roundaboutExit` takes (N82): English 1st 2nd 3rd 4th … 11th 12th 13th … 21st; French 1re,
+    /// then 2e 3e …; every other language the bare number (its label carries the rest: "2. Ausfahrt", "第2个出口").
+    public static func ordinal(_ n: Int, language: String) -> String {
+        let l = language.lowercased()
+        if l.hasPrefix("fr") { return n == 1 ? "1re" : "\(n)e" }
+        if l.hasPrefix("en") || l == "base" {
+            let teen = (11...13).contains(n % 100)
+            let suffix = teen ? "th" : (n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th")
+            return "\(n)\(suffix)"
+        }
+        return "\(n)"
     }
 
     /// A stop as the labels name it: "Stop 4" (its number, else its id), or the run's end.

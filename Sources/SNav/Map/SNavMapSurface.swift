@@ -20,6 +20,9 @@ public protocol SNavMapSurface: AnyObject {
     func setLineArrow(_ id: String, from: Double?, to: Double?) async throws
     /// The tracking camera's zoom while it follows (M138).
     func setTrackingZoom(_ zoom: Double, seconds: Double) async
+    /// The tracking camera's zoom and pitch while it follows (sMap's `setTrackingCamera`): the junction view (DESIGN
+    /// N81) and its end.
+    func setTrackingCamera(zoom: Double, pitch: Double, seconds: Double) async
     /// Every stop of the run as numbered pins (DESIGN N28), from `SNavMapPlan.stopMarkers`; called again with new
     /// data as the stops' states change. A surface that has no pins of its own draws them as points.
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws
@@ -70,6 +73,11 @@ public struct SNavInsets: Equatable, Sendable {
 }
 
 public extension SNavMapSurface {
+    /// The zoom alone (an app's own surface): the junction view without its pitch.
+    func setTrackingCamera(zoom: Double, pitch: Double, seconds: Double) async {
+        await setTrackingZoom(zoom, seconds: seconds)
+    }
+
     /// No cap (an app's own surface): the map draws as it does.
     func setMaxFps(_ fps: Int?) async {}
 

@@ -40,6 +40,19 @@ final class SNavCommandBannerModel: ObservableObject {
     func attach(_ nav: NavController) {
         guard bag.isEmpty else { return }
         nav.onConnectCommand.sink { [weak self] c in self?.take(c) }.store(in: &bag)
+        nav.onRouteRestricted.sink { [weak self] _ in self?.routeRestricted() }.store(in: &bag)
+    }
+
+    /// The line shown when the route uses a road the vehicle may not take (DESIGN N88): the view's `routeRestricted`.
+    var routeRestrictedText: String?
+    /// The id of the banner a restricted route shows (a command of its own, kind `say`, never given to
+    /// `onConnectCommand`).
+    static let routeRestrictedId = "snav.route_restricted"
+
+    /// The route uses a road the vehicle may not take (DESIGN N88): its line in the banner for `showS` seconds.
+    func routeRestricted() {
+        guard enabled, let text = routeRestrictedText, !text.isEmpty else { return }
+        show(NavConnectCommand(id: Self.routeRestrictedId, kind: "say", text: text))
     }
 
     func detach() {

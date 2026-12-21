@@ -159,6 +159,10 @@ public final class NavController: ObservableObject {
     public var onSpeedCameraPassed: AnyPublisher<NavCameraKind, Never> { pick { if case .speedCameraPassed(let k) = $0 { return k }; return nil } }
     /// A traffic event on the route within 2000 m, then 500 m (DESIGN N63): only with live traffic on.
     public var onTrafficAhead: AnyPublisher<NavTrafficAlert, Never> { pick { if case .trafficAhead(let t) = $0 { return t }; return nil } }
+    /// A stretch the vehicle exceeds within 1000 m, then 300 m (DESIGN N87): once each.
+    public var onRestrictionAhead: AnyPublisher<NavRestrictionAlert, Never> { pick { if case .restrictionAhead(let r) = $0 { return r }; return nil } }
+    /// The route taken uses a road the vehicle may not take (DESIGN N88): the number of such stretches.
+    public var onRouteRestricted: AnyPublisher<Int, Never> { pick { if case .routeRestricted(let n) = $0 { return n }; return nil } }
     /// `calm` each time it changes (N49).
     public var onCalm: AnyPublisher<Bool, Never> { calmSubject.eraseToAnyPublisher() }
     /// Every route request that failed (the first route, a reroute, a traffic check), with its cause: `lastRouteError`
@@ -195,13 +199,14 @@ public final class NavController: ObservableObject {
     /// and `connection` are those of the request that failed (`lastRouteError`, also its `cause`).
     ///
     /// `alternatives` (0–2, DESIGN N35): the first leg's alternatives to offer (`onAlternatives`, `chooseAlternative`);
-    /// `avoid` (N36): roads to avoid, changed later with `setAvoid`.
+    /// `avoid` (N36): roads to avoid, changed later with `setAvoid`. `vehicle` (DESIGN N84): the vehicle the Open
+    /// Platform routes for (`open_body.vehicle`, its costing the request's); Superroute's driver route needs none.
     public func start(from: LngLat, stops: [NavStop] = [], heading: Double? = nil, costing: String = "auto",
                       language: String = "en-US", units: String = "kilometers", extra: [String: JSONValue] = [:],
-                      alternatives: Int = 0, avoid: [NavAvoid] = []) async throws {
+                      alternatives: Int = 0, avoid: [NavAvoid] = [], vehicle: NavVehicle? = nil) async throws {
         guard !disposed else { throw NavRouteError("sNav: the controller was disposed") }
         let params = StartParams(from: from, heading: heading, stops: stops, costing: costing, language: language, units: units, extra: extra,
-                                 alternatives: max(0, min(2, alternatives)), avoid: avoid.map(\.rawValue))
+                                 alternatives: max(0, min(2, alternatives)), avoid: avoid.map(\.rawValue), vehicle: vehicle)
         let body = try JSONEncoder().encode(params)
         self.units = units
         self.avoid = avoid
@@ -521,7 +526,8 @@ public final class NavController: ObservableObject {
                 send(samples)
             case .report(let body):
                 sendReport(body)
-            case .announcement, .connect, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .unknown:
+            case .announcement, .connect, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .restrictionAhead,
+                 .routeRestricted, .unknown:
                 break
             }
             // The stops' states before the event goes out, so a subscriber reads them as the event left them.
@@ -625,6 +631,7 @@ private struct StartParams: Encodable {
     var extra: [String: JSONValue]
     var alternatives: Int
     var avoid: [String]
+    var vehicle: NavVehicle?
 }
 
 private struct FreeDriveParams: Encodable {

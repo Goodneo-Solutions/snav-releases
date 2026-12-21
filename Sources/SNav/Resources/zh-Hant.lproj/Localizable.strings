@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "前方道路施工";
 "snav.traffic_slow_ahead" = "前方車流緩慢";
 "snav.traffic_reroute" = "更快路線：前方路況壅塞";
+"snav.arrival_left" = "在左側";
+"snav.arrival_right" = "在右側";
+"snav.roundabout_exit" = "第%@個出口";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "危險品";
+"snav.restriction_height" = "前方限高%@，您的車輛超高。";
+"snav.restriction_width" = "前方限寬%@，您的車輛超寬。";
+"snav.restriction_length" = "前方限長%@，您的車輛超長。";
+"snav.restriction_weight" = "前方限重%@，您的車輛超重。";
+"snav.restriction_axle_load" = "前方軸重限制%@，您的車輛超重。";
+"snav.restriction_other" = "前方道路禁止您的車輛通行。";
+"snav.route_restricted" = "此路線經過您的車輛不得通行的道路。";
+"snav.unit_metres" = "%@公尺";
+"snav.unit_feet" = "%@英尺";
+"snav.unit_tonnes" = "%@公噸";
+"snav.unit_tons" = "%@短噸";

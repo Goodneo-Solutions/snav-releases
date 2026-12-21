@@ -192,6 +192,8 @@ struct SNavArrivalPanel: View {
     let side: Bool
     let size: CGSize
     let content: ((NavStop) -> AnyView)?
+    /// The side of the road the stop lies on (DESIGN N80), shown as a chip under the title; nil unknown.
+    var arrivalSide: String? = nil
     /// Done / Skip of sNav's own content: every stop of the place.
     let complete: ([NavStop]) -> Void
     let skip: ([NavStop]) -> Void
@@ -257,6 +259,7 @@ struct SNavArrivalPanel: View {
             }
             HStack {
                 Text(title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                if let s = arrivalSide { SNavSideChip(side: s, texts: texts, onBanner: false).layoutPriority(1) }
                 Spacer()
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { detent = detent == .folded ? openDetent : .folded }

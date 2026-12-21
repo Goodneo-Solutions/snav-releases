@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Wegwerkzaamheden verderop";
 "snav.traffic_slow_ahead" = "Langzaam verkeer verderop";
 "snav.traffic_reroute" = "Snellere route: verkeer verderop";
+"snav.arrival_left" = "Aan de linkerkant";
+"snav.arrival_right" = "Aan de rechterkant";
+"snav.roundabout_exit" = "%@e afslag";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Gevaarlijke stoffen";
+"snav.restriction_height" = "Hoogtebeperking van %@ verderop. Uw voertuig is hoger.";
+"snav.restriction_width" = "Breedtebeperking van %@ verderop. Uw voertuig is breder.";
+"snav.restriction_length" = "Lengtebeperking van %@ verderop. Uw voertuig is langer.";
+"snav.restriction_weight" = "Gewichtsbeperking van %@ verderop. Uw voertuig is zwaarder.";
+"snav.restriction_axle_load" = "Asdrukbeperking van %@ verderop. Uw voertuig is zwaarder.";
+"snav.restriction_other" = "Verboden weg verderop. Uw voertuig is niet toegestaan.";
+"snav.route_restricted" = "Deze route gebruikt een weg waar uw voertuig niet mag rijden.";
+"snav.unit_metres" = "%@ meter";
+"snav.unit_feet" = "%@ voet";
+"snav.unit_tonnes" = "%@ ton";
+"snav.unit_tons" = "%@ short ton";

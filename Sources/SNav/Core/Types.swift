@@ -134,16 +134,22 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
     public var approach: NavStopApproach?
     /// Anything else Superroute's answer gave under the stop's `extra`, untouched (N48); empty when none.
     public var extra: [String: JSONValue] = [:]
+    /// The side of the road the stop lies on (DESIGN N79; Superroute's DN15): "left" / "right", nil when not known.
+    public var side: String?
+    /// How precise the stop's point is (Superroute's DN15 `point`: "precise" / "approximate"), kept untouched.
+    public var point: String?
 
     public init(_ id: String, _ at: LngLat, orderIds: [Int64] = [], stopNumber: Int? = nil, isEnd: Bool = false,
-                approachM: Double? = nil, arriveM: Double? = nil, approach: NavStopApproach? = nil, extra: [String: JSONValue] = [:]) {
+                approachM: Double? = nil, arriveM: Double? = nil, approach: NavStopApproach? = nil, extra: [String: JSONValue] = [:],
+                side: String? = nil, point: String? = nil) {
         self.id = id; self.at = at; self.orderIds = orderIds; self.stopNumber = stopNumber; self.isEnd = isEnd
         self.approachM = approachM; self.arriveM = arriveM; self.approach = approach; self.extra = extra
+        self.side = side; self.point = point
     }
 
     enum CodingKeys: String, CodingKey {
         case id, at, orderIds = "order_ids", stopNumber = "stop_number", isEnd = "is_end"
-        case approachM = "approach_m", arriveM = "arrive_m", state, approach, extra
+        case approachM = "approach_m", arriveM = "arrive_m", state, approach, extra, side, point
     }
 
     public init(from decoder: Decoder) throws {
@@ -158,6 +164,8 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
         state = try? c.decodeIfPresent(StopState.self, forKey: .state)
         approach = NavStopApproach(raw: try? c.decodeIfPresent(JSONValue.self, forKey: .approach))
         extra = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .extra)) ?? [:]
+        side = (try? c.decodeIfPresent(String.self, forKey: .side)) ?? nil
+        point = (try? c.decodeIfPresent(String.self, forKey: .point)) ?? nil
     }
 
     /// The stop as the core reads it: the distances, the approach and `extra` only when set, the state never.
@@ -172,6 +180,8 @@ public struct NavStop: Codable, Equatable, Hashable, Sendable {
         try c.encodeIfPresent(arriveM, forKey: .arriveM)
         try c.encodeIfPresent(approach?.raw, forKey: .approach)
         if !extra.isEmpty { try c.encode(extra, forKey: .extra) }
+        try c.encodeIfPresent(side, forKey: .side)
+        try c.encodeIfPresent(point, forKey: .point)
     }
 
     /// The same stop without its state (states change; the stop does not).
@@ -233,18 +243,24 @@ public struct NavManeuver: Decodable, Equatable, Sendable {
     public var timeS: Double
     public var streetNames: [String]
     public var bearingAfter: Double?
+    /// The road's bearing into the maneuver (DESIGN N82: a roundabout's way in); nil when sPath gave none.
+    public var bearingBefore: Double?
+    /// The exit to take on a roundabout (N82: sPath's `roundabout_exit_count`, 1 the first); nil otherwise.
+    public var roundaboutExitCount: Int?
     /// sPath's lanes at the maneuver (DESIGN N31), nil when the answer has none.
     public var lanes: [NavLane]?
     /// sPath's sign at the maneuver: exit number, branch, toward, name (N31); nil when the answer has none.
     public var sign: NavSign?
 
     public var isDestination: Bool { destinationManeuverTypes.contains(type) }
+    /// A ramp, an exit, a fork, a merge (types 17–25) or a roundabout's entry (26): a junction (DESIGN N81).
+    public var isJunction: Bool { (17...26).contains(type) }
 
     enum CodingKeys: String, CodingKey {
         case type, instruction, verbalAlert = "verbal_alert", verbalPre = "verbal_pre", verbalPost = "verbal_post"
         case verbalSuccinct = "verbal_succinct", beginShapeIndex = "begin_shape_index", endShapeIndex = "end_shape_index"
         case lengthM = "length_m", timeS = "time_s", streetNames = "street_names", bearingAfter = "bearing_after"
-        case lanes, sign
+        case lanes, sign, bearingBefore = "bearing_before", roundaboutExitCount = "roundabout_exit_count"
     }
 
     public init(from decoder: Decoder) throws {
@@ -261,6 +277,8 @@ public struct NavManeuver: Decodable, Equatable, Sendable {
         timeS = try c.num(.timeS)
         streetNames = (try? c.decodeIfPresent([String].self, forKey: .streetNames)) ?? []
         bearingAfter = try? c.decodeIfPresent(Double.self, forKey: .bearingAfter)
+        bearingBefore = (try? c.decodeIfPresent(Double.self, forKey: .bearingBefore)) ?? nil
+        roundaboutExitCount = ((try? c.decodeIfPresent(Double.self, forKey: .roundaboutExitCount)) ?? nil).map { Int($0) }
         lanes = try? c.decodeIfPresent([NavLane].self, forKey: .lanes)
         sign = try? c.decodeIfPresent(NavSign.self, forKey: .sign)
     }
@@ -284,11 +302,15 @@ public struct NavLeg: Decodable, Equatable, Sendable {
     public var congestion: [NavCongestionStretch] = []
     /// The traffic events on this leg (N62), in shape order; empty as `congestion`.
     public var trafficEvents: [NavTrafficEvent] = []
+    /// The side of the road the leg's stop lies on (DESIGN N79): "left" / "right", nil when unknown.
+    public var arrivalSide: String?
+    /// The stretches with limits for vehicles (DESIGN N87, N88), as sPath gave them; empty when the answer has none.
+    public var restrictions: [NavRestrictionStretch] = []
 
     public var shapeM: Double { cum.last ?? 0 }
 
     enum CodingKeys: String, CodingKey { case shape, cum, maneuvers, lengthM = "length_m", timeS = "time_s", speedLimits = "speed_limits", tunnels
-        case congestion, trafficEvents = "traffic_events"
+        case congestion, trafficEvents = "traffic_events", arrivalSide = "arrival_side", restrictions
     }
 
     public init(from decoder: Decoder) throws {
@@ -302,6 +324,8 @@ public struct NavLeg: Decodable, Equatable, Sendable {
         tunnels = (try? c.decodeIfPresent([NavStretch].self, forKey: .tunnels)) ?? []
         congestion = ((try? c.decodeIfPresent([NavCongestionStretch].self, forKey: .congestion)) ?? nil) ?? []
         trafficEvents = ((try? c.decodeIfPresent([NavTrafficEvent].self, forKey: .trafficEvents)) ?? nil) ?? []
+        arrivalSide = (try? c.decodeIfPresent(String.self, forKey: .arrivalSide)) ?? nil
+        restrictions = ((try? c.decodeIfPresent([NavRestrictionStretch].self, forKey: .restrictions)) ?? nil) ?? []
     }
 }
 
@@ -318,11 +342,16 @@ public struct NavRoute: Decodable, Equatable, Sendable {
     /// The answer's `driver_traffic` (DESIGN N61): false when the client keeps live traffic from its drivers (the route
     /// then carries none, and the app may hide its setting); nil when the answer does not say.
     public var driverTraffic: Bool?
+    /// The vehicle the route was made for (DESIGN N84), as the answer gave it; nil when it gave none.
+    public var vehicle: NavVehicle?
+
+    /// The stretches of the route the vehicle may not take (DESIGN N88: `exceeds`).
+    public var restrictedStretches: Int { legs.reduce(0) { $0 + $1.restrictions.filter(\.exceeds).count } }
 
     public var trafficSnapshot: String? { traffic?["snapshot"]?.stringValue }
     public var usedLiveTraffic: Bool { traffic?["used"]?.boolValue == true }
 
-    enum CodingKeys: String, CodingKey { case legs, lengthM = "length_m", timeS = "time_s", traffic, language, stops, driverTraffic = "driver_traffic" }
+    enum CodingKeys: String, CodingKey { case legs, lengthM = "length_m", timeS = "time_s", traffic, language, stops, driverTraffic = "driver_traffic", vehicle }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -333,6 +362,7 @@ public struct NavRoute: Decodable, Equatable, Sendable {
         language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "en-US"
         stops = (try? c.decodeIfPresent([NavStop].self, forKey: .stops)) ?? []
         driverTraffic = (try? c.decodeIfPresent(Bool.self, forKey: .driverTraffic)) ?? nil
+        vehicle = (try? c.decodeIfPresent(NavVehicle.self, forKey: .vehicle)) ?? nil
     }
 }
 
@@ -394,6 +424,20 @@ public struct NavProgress: Decodable, Equatable, Sendable {
     public var averageZone: NavAverageZone?
     /// The traffic event next ahead on the route (DESIGN N63; only with live traffic on), nil when there is none.
     public var trafficAhead: NavTrafficAhead?
+    /// The side of the road the current leg's stop lies on (DESIGN N79): "left" / "right", nil when unknown.
+    public var arrivalSide: String?
+    /// The next maneuver is a junction the views zoom in on (DESIGN N81), as the core marks it.
+    public var junction = false
+    /// The route's vehicle as the answer gave it (DESIGN N84); nil when it gave none.
+    public var vehicle: NavVehicle?
+    /// The costing in force (N84, N85): the route's `vehicle.costing`, else the one the request was made with; empty
+    /// when the core gave none (free drive).
+    public var costing = ""
+    /// The next stretch with a limit for vehicles within 2 km along the route (DESIGN N87); nil when none.
+    public var restrictionAhead: NavRestrictionAhead?
+
+    /// A bicycle or on foot (DESIGN N85).
+    public var slowCosting: Bool { NavVehicle.isSlow(costing) }
 
     enum CodingKeys: String, CodingKey {
         case leg, maneuver, alongLegM = "along_leg_m", toNextManeuverM = "to_next_maneuver_m", legLeftM = "leg_left_m"
@@ -401,6 +445,7 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         case stopStates = "stop_states", lanes, sign, speedLimitKph = "speed_limit_kph", estimated
         case returnToRoute = "return_to_route", roadName = "road_name", calm
         case camera, averageZone = "average_zone", trafficAhead = "traffic_ahead"
+        case arrivalSide = "arrival_side", junction, vehicle, costing, restrictionAhead = "restriction_ahead"
     }
 
     public init(from decoder: Decoder) throws {
@@ -426,6 +471,11 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         camera = (try? c.decodeIfPresent(NavCamera.self, forKey: .camera)) ?? nil
         averageZone = (try? c.decodeIfPresent(NavAverageZone.self, forKey: .averageZone)) ?? nil
         trafficAhead = (try? c.decodeIfPresent(NavTrafficAhead.self, forKey: .trafficAhead)) ?? nil
+        arrivalSide = (try? c.decodeIfPresent(String.self, forKey: .arrivalSide)) ?? nil
+        junction = (try? c.decodeIfPresent(Bool.self, forKey: .junction)) ?? false
+        vehicle = (try? c.decodeIfPresent(NavVehicle.self, forKey: .vehicle)) ?? nil
+        costing = ((try? c.decodeIfPresent(String.self, forKey: .costing)) ?? nil) ?? ""
+        restrictionAhead = (try? c.decodeIfPresent(NavRestrictionAhead.self, forKey: .restrictionAhead)) ?? nil
     }
 }
 
@@ -647,6 +697,11 @@ public enum NavEvent: Equatable, Sendable {
     /// sNav Connect (DESIGN N71–N75): a command of Superroute's back office from the answer to a progress report, as
     /// it is applied (before the announcement, the new route or the end it leads to). Once per command id.
     case connect(NavConnectCommand)
+    /// A stretch the vehicle exceeds came within 1000 m, then 300 m (DESIGN N87): once each.
+    case restrictionAhead(NavRestrictionAlert)
+    /// The route taken uses a road the vehicle may not take (DESIGN N88): at the start, and on a reroute whose route
+    /// newly has one; `stretches` how many.
+    case routeRestricted(stretches: Int)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
 }
@@ -679,7 +734,7 @@ extension NavEvent: Decodable {
         case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
         case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m", distanceM = "distance_m"
         case limitKph = "limit_kph", speedKph = "speed_kph", online, bearingDeg = "bearing_deg", routes, body, samples, kind
-        case title, delayS = "delay_s", thresholdM = "threshold_m", command
+        case title, delayS = "delay_s", thresholdM = "threshold_m", command, stretches
     }
 
     public init(from decoder: Decoder) throws {
@@ -728,6 +783,10 @@ extension NavEvent: Decodable {
                                                  title: (try? c.decode(String.self, forKey: .title)) ?? "", distanceM: try c.num(.distanceM),
                                                  delayS: (try? c.decodeIfPresent(Double.self, forKey: .delayS)) ?? nil,
                                                  thresholdM: (try? c.decode(Double.self, forKey: .thresholdM)) ?? 0))
+        case "restriction_ahead":
+            self = .restrictionAhead(NavRestrictionAlert(restriction: try NavRestrictionAhead(from: decoder),
+                                                         thresholdM: (try? c.decode(Double.self, forKey: .thresholdM)) ?? 0))
+        case "route_restricted": self = .routeRestricted(stretches: (try? c.decode(Int.self, forKey: .stretches)) ?? 1)
         default: self = .unknown(type)
         }
     }

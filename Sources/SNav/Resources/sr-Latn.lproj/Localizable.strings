@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Radovi na putu ispred";
 "snav.traffic_slow_ahead" = "Spor saobraćaj ispred";
 "snav.traffic_reroute" = "Brža ruta: gužva ispred";
+"snav.arrival_left" = "Sa leve strane";
+"snav.arrival_right" = "Sa desne strane";
+"snav.roundabout_exit" = "%@. izlaz";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Opasne materije";
+"snav.restriction_height" = "Ograničenje visine %@ napred. Vaše vozilo je više.";
+"snav.restriction_width" = "Ograničenje širine %@ napred. Vaše vozilo je šire.";
+"snav.restriction_length" = "Ograničenje dužine %@ napred. Vaše vozilo je duže.";
+"snav.restriction_weight" = "Ograničenje mase %@ napred. Vaše vozilo je teže.";
+"snav.restriction_axle_load" = "Ograničenje osovinskog opterećenja %@ napred. Vaše vozilo je teže.";
+"snav.restriction_other" = "Zabranjen put napred. Vašem vozilu nije dozvoljen prolaz.";
+"snav.route_restricted" = "Ova ruta koristi put kojim vaše vozilo ne sme da ide.";
+"snav.unit_metres" = "%@ metara";
+"snav.unit_feet" = "%@ stopa";
+"snav.unit_tonnes" = "%@ tona";
+"snav.unit_tons" = "%@ kratkih tona";

@@ -120,6 +120,10 @@ public final class SNavSMapMacSurface: SNavMapSurface {
         try? await js("m.setTrackingCamera({zoom: zoom}, {duration: ms});", ["zoom": zoom, "ms": seconds * 1000])
     }
 
+    public func setTrackingCamera(zoom: Double, pitch: Double, seconds: Double) async {
+        try? await js("m.setTrackingCamera({zoom: zoom, pitch: pitch}, {duration: ms});", ["zoom": zoom, "pitch": pitch, "ms": seconds * 1000])
+    }
+
     /// sMap's own Swift call (1.6.20), which the page keeps when it starts again.
     public func setMaxFps(_ fps: Int?) async { await map.setMaxFps(fps) }
 

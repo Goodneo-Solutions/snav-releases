@@ -1,0 +1,124 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ca.superroute",
+    "module": "snav-car",
+    "version": "0.2.25",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "snav",
+          "version": {
+            "requires": "0.2.25"
+          }
+        },
+        {
+          "group": "androidx.car.app",
+          "module": "app",
+          "version": {
+            "requires": "1.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-car-0.2.25.aar",
+          "url": "snav-car-0.2.25.aar",
+          "size": 78393,
+          "sha512": "787e3f393c3fd410cb264b187c96ab1f78c802f13d1f8bf516986629aaa82d086a80b9690261255d7427c6f2694bbc17e78be3f7c646ef1b58d71ea843eca297",
+          "sha256": "9a39baf71df8654bf51d9b8fb47f4e49ed4b1abe2e84b7a7a23d77bf168b037f",
+          "sha1": "5c0324f97ee43987b7208f1abfefbb751bd4bc9d",
+          "md5": "d462423b371b46b95f8cff671b9263a7"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "snav",
+          "version": {
+            "requires": "0.2.25"
+          }
+        },
+        {
+          "group": "androidx.car.app",
+          "module": "app",
+          "version": {
+            "requires": "1.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-car-0.2.25.aar",
+          "url": "snav-car-0.2.25.aar",
+          "size": 78393,
+          "sha512": "787e3f393c3fd410cb264b187c96ab1f78c802f13d1f8bf516986629aaa82d086a80b9690261255d7427c6f2694bbc17e78be3f7c646ef1b58d71ea843eca297",
+          "sha256": "9a39baf71df8654bf51d9b8fb47f4e49ed4b1abe2e84b7a7a23d77bf168b037f",
+          "sha1": "5c0324f97ee43987b7208f1abfefbb751bd4bc9d",
+          "md5": "d462423b371b46b95f8cff671b9263a7"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snav-car-0.2.25-sources.jar",
+          "url": "snav-car-0.2.25-sources.jar",
+          "size": 17363,
+          "sha512": "2abe85940aef22c739e5344ec0a3c76b900982ce1a73dfd334753667e04d56e4b890b3873d42bbc6adaddff8681912c80270cea079f80fe3e5ffec664dd602e4",
+          "sha256": "e790a19e6947acdab67bff2c3ccb7a6c28eec9f0f23861b83e0f929eccc865f7",
+          "sha1": "ad6eba3a44885d9a1049f3a68609160197773fc5",
+          "md5": "b730029d728495df55c002ecbc4a0ba9"
+        }
+      ]
+    }
+  ]
+}

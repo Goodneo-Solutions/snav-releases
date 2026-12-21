@@ -63,6 +63,10 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// "Slow traffic ahead" by the event's kind, at 2 km and again at 500 m, after the text being spoken. Only while
     /// live traffic is on (`NavController.trafficOnRoute`); default true.
     public var trafficVoice = true
+    /// Speak the vehicle's limits (DESIGN N87, N88): "Height limit 3.8 metres ahead. Your vehicle is higher." at 1 km
+    /// and 300 m before a stretch the vehicle exceeds, and once "This route uses a road your vehicle is not allowed on."
+    /// when a route newly holds one; after the text being spoken. Default true.
+    public var restrictionVoice = true
     /// The system voice of the route's language, as chosen for its lines (nil until it is chosen, or when the device
     /// has none).
     public var voice: AVSpeechSynthesisVoice? {
@@ -108,6 +112,14 @@ public final class SNavSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         nav.onTrafficAhead.sink { [weak self] t in
             guard let self, self.trafficVoice, self.nav.trafficOnRoute else { return }
             self.say(SNavTexts(language: self.language).trafficLine(kind: t.kind), interrupt: false)
+        }.store(in: &bag)
+        nav.onRestrictionAhead.sink { [weak self] r in
+            guard let self, self.restrictionVoice else { return }
+            self.say(SNavTexts(language: self.language).restrictionLine(r.restriction, miles: self.nav.units == "miles"), interrupt: false)
+        }.store(in: &bag)
+        nav.onRouteRestricted.sink { [weak self] _ in
+            guard let self, self.restrictionVoice else { return }
+            self.say(SNavTexts(language: self.language).routeRestricted, interrupt: false)
         }.store(in: &bag)
         prepare(nav.route?.language ?? navLanguageForDevice())
     }

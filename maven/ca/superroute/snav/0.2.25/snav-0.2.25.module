@@ -1,0 +1,152 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ca.superroute",
+    "module": "snav",
+    "version": "0.2.25",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.58"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "stts",
+          "version": {
+            "requires": "0.1.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.25.aar",
+          "url": "snav-0.2.25.aar",
+          "size": 2129535,
+          "sha512": "d1499d8789a6bd51d125c54db321f6a84a66ff5596a7ee9b1701b4db12fa75fa0c76a393925c54b7cfd735eccd9db3cc67c9aae35b0685081e1570ea3b29bef7",
+          "sha256": "8ddbef35cf6620bc7ce5b724e27a316690ca0644c2fc7bcea76ca6f579c56d2c",
+          "sha1": "223efaaecc7ae71937c8c8604bf3fe15d2b49bcd",
+          "md5": "d046953fad0c9c84c8bec45742a75364"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "com.google.code.gson",
+          "module": "gson",
+          "version": {
+            "requires": "2.10.1"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.58"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "stts",
+          "version": {
+            "requires": "0.1.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.25.aar",
+          "url": "snav-0.2.25.aar",
+          "size": 2129535,
+          "sha512": "d1499d8789a6bd51d125c54db321f6a84a66ff5596a7ee9b1701b4db12fa75fa0c76a393925c54b7cfd735eccd9db3cc67c9aae35b0685081e1570ea3b29bef7",
+          "sha256": "8ddbef35cf6620bc7ce5b724e27a316690ca0644c2fc7bcea76ca6f579c56d2c",
+          "sha1": "223efaaecc7ae71937c8c8604bf3fe15d2b49bcd",
+          "md5": "d046953fad0c9c84c8bec45742a75364"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snav-0.2.25-sources.jar",
+          "url": "snav-0.2.25-sources.jar",
+          "size": 133338,
+          "sha512": "ff31ea0a6f24b3da20d7df3ab5b3b55872cf5b9f6241478e8f12ee42d5dda4bf20601f2014fae85a1dd73b8f0424f8d51aa2623f39ad28bcd6e3693742f261cb",
+          "sha256": "aae7034ee2ae2783f29cc350225cc27694360d0c0c78238d268bddd7f66cf1f3",
+          "sha1": "c575a41229158f420caec5cbdc0322d87ac6ab57",
+          "md5": "966ab33a2efad5efc43bebe1ef6a1215"
+        }
+      ]
+    }
+  ]
+}

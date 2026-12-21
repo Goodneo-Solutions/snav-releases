@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Obras à frente";
 "snav.traffic_slow_ahead" = "Trânsito lento à frente";
 "snav.traffic_reroute" = "Percurso mais rápido: trânsito à frente";
+"snav.arrival_left" = "À esquerda";
+"snav.arrival_right" = "À direita";
+"snav.roundabout_exit" = "%@.ª saída";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Mercadorias perigosas";
+"snav.restriction_height" = "Limite de altura de %@ à frente. O seu veículo é mais alto.";
+"snav.restriction_width" = "Limite de largura de %@ à frente. O seu veículo é mais largo.";
+"snav.restriction_length" = "Limite de comprimento de %@ à frente. O seu veículo é mais comprido.";
+"snav.restriction_weight" = "Limite de peso de %@ à frente. O seu veículo é mais pesado.";
+"snav.restriction_axle_load" = "Limite de carga por eixo de %@ à frente. O seu veículo é mais pesado.";
+"snav.restriction_other" = "Estrada proibida à frente. O seu veículo não é permitido.";
+"snav.route_restricted" = "Este percurso usa uma estrada proibida ao seu veículo.";
+"snav.unit_metres" = "%@ metros";
+"snav.unit_feet" = "%@ pés";
+"snav.unit_tonnes" = "%@ toneladas";
+"snav.unit_tons" = "%@ toneladas curtas";

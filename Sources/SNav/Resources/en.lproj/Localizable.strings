@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Road works ahead";
 "snav.traffic_slow_ahead" = "Slow traffic ahead";
 "snav.traffic_reroute" = "Faster route: traffic ahead";
+"snav.arrival_left" = "On the left";
+"snav.arrival_right" = "On the right";
+"snav.roundabout_exit" = "%@ exit";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Hazmat";
+"snav.restriction_height" = "Height limit %@ ahead. Your vehicle is higher.";
+"snav.restriction_width" = "Width limit %@ ahead. Your vehicle is wider.";
+"snav.restriction_length" = "Length limit %@ ahead. Your vehicle is longer.";
+"snav.restriction_weight" = "Weight limit %@ ahead. Your vehicle is heavier.";
+"snav.restriction_axle_load" = "Axle load limit %@ ahead. Your vehicle is heavier.";
+"snav.restriction_other" = "Restricted road ahead. Your vehicle is not allowed.";
+"snav.route_restricted" = "This route uses a road your vehicle is not allowed on.";
+"snav.unit_metres" = "%@ metres";
+"snav.unit_feet" = "%@ feet";
+"snav.unit_tonnes" = "%@ tonnes";
+"snav.unit_tons" = "%@ tons";

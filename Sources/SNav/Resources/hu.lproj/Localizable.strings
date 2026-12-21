@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Útépítés előttünk";
 "snav.traffic_slow_ahead" = "Lassú forgalom előttünk";
 "snav.traffic_reroute" = "Gyorsabb útvonal: forgalom előttünk";
+"snav.arrival_left" = "Bal oldalon";
+"snav.arrival_right" = "Jobb oldalon";
+"snav.roundabout_exit" = "%@. kijárat";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Veszélyes áru";
+"snav.restriction_height" = "%@ magasságkorlátozás következik. A jármű magasabb.";
+"snav.restriction_width" = "%@ szélességkorlátozás következik. A jármű szélesebb.";
+"snav.restriction_length" = "%@ hosszkorlátozás következik. A jármű hosszabb.";
+"snav.restriction_weight" = "%@ súlykorlátozás következik. A jármű nehezebb.";
+"snav.restriction_axle_load" = "%@ tengelyterhelés-korlátozás következik. A jármű nehezebb.";
+"snav.restriction_other" = "Korlátozott út következik. A jármű nem hajthat be.";
+"snav.route_restricted" = "Ez az útvonal olyan utat használ, amelyen a jármű nem közlekedhet.";
+"snav.unit_metres" = "%@ méter";
+"snav.unit_feet" = "%@ láb";
+"snav.unit_tonnes" = "%@ tonna";
+"snav.unit_tons" = "%@ rövid tonna";

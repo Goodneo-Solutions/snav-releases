@@ -52,7 +52,10 @@ public final class SNavMapBinding {
     public static func trafficLayer(_ level: NavCongestion) -> String { "snav-traffic-\(level.rawValue)" }
     public static let trafficEventsLayer = "snav-traffic-events"
     static let trafficLayers = NavCongestion.allCases.map(trafficLayer) + [trafficEventsLayer]
-    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer, alternativesLayer] + trafficLayers
+    /// The stretches the vehicle may not take (DESIGN N88), orange over the route line and its congestion colours.
+    public static let restrictedLayer = "snav-restricted"
+    public static let restrictedColor = "#F28C28"
+    static let layers = [legLayer, legCasing, laterLayer, stopsLayer, stopPinsLayer, alternativesLayer] + trafficLayers + [restrictedLayer]
 
     /// The labels of the alternatives ("+4 min"), in the device's language by default.
     public var texts = SNavTexts()
@@ -75,6 +78,8 @@ public final class SNavMapBinding {
 
     /// What the traffic layers show now (layer id → data), empty when none.
     private var drawnTraffic: [String: JSONValue] = [:]
+    /// What the restricted layer shows now (N88), nil when none.
+    private var drawnRestricted: JSONValue?
 
     /// The traffic event tapped (N62), nil when no card shows.
     public private(set) var selectedTraffic: NavTrafficEvent?
@@ -110,7 +115,7 @@ public final class SNavMapBinding {
         await surface.setMaxFps(calm ? Self.calmFps : nil)
     }
 
-    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow, traffic, overview }
+    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow, traffic, overview, junctionEnd }
 
     // MARK: the opening view (N65)
 
@@ -294,6 +299,8 @@ public final class SNavMapBinding {
     private func setFollowing(_ now: Bool) {
         // Following again ends the overview (N67); while it shows, no return by itself.
         if now { setOverviewing(false) }
+        // The driver moved the map, or the overview: no junction view (N81); `recenter` sets the camera again.
+        if !now && junctionZoom != nil { endJunction(restore: false) }
         if now || overviewing { disarmRecenter() } else { armRecenter() }
         guard now != following else { return }
         following = now
@@ -331,6 +338,39 @@ public final class SNavMapBinding {
     public init(surface: SNavMapSurface, nav: NavController) {
         self.surface = surface
         self.nav = nav
+    }
+
+    // MARK: junction view (N81)
+
+    /// The junction view (DESIGN N81; default true): while the camera follows the vehicle and the core marks the next
+    /// maneuver as a junction (`NavProgress.junction`), the tracking camera zooms so that the maneuver's point and the
+    /// next 200 m of the route are in view, pitched `junctionPitch`; back to the camera of before when it ends. False:
+    /// exactly 0.2.22's camera.
+    public var junctionView = true {
+        didSet { if !junctionView && junctionZoom != nil { endJunction(restore: following) } }
+    }
+    /// The junction view's pitch (degrees; the guidance map is in 3D).
+    public var junctionPitch = 50.0
+    /// The height of the map view (points), for the junction view's fit; 0 unknown (a phone's is assumed).
+    public var viewHeight = 0.0
+    /// Whether the junction view shows now (N81).
+    public private(set) var junctionShowing = false
+    private let junctionSubject = PassthroughSubject<Bool, Never>()
+    /// Every change of `junctionShowing` (N81): the guidance view shows its junction card while it is true (N82).
+    public var onJunctionChange: AnyPublisher<Bool, Never> { junctionSubject.eraseToAnyPublisher() }
+    private var junctionZoom: Double?
+
+    private func setJunctionShowing(_ on: Bool) {
+        guard on != junctionShowing else { return }
+        junctionShowing = on
+        junctionSubject.send(on)
+    }
+
+    /// The junction view ends: the tracking camera back to the zoom and pitch of before (`restore`: while following).
+    private func endJunction(restore: Bool) {
+        junctionZoom = nil
+        setJunctionShowing(false)
+        if restore && attached { enqueue(.junctionEnd) }
     }
 
     /// Starts drawing; call once the map is ready.
@@ -372,6 +412,8 @@ public final class SNavMapBinding {
         await surface.watchTracking(nil, onMove: nil)
         setOverviewing(false)
         setFollowing(true)
+        junctionZoom = nil
+        setJunctionShowing(false)
         if calmApplied {
             calmApplied = false
             await applyCalm(false)
@@ -410,6 +452,7 @@ public final class SNavMapBinding {
         if case .follow = w { queue.removeAll { if case .follow = $0 { return true }; return false } }
         if case .traffic = w { queue.removeAll { if case .traffic = $0 { return true }; return false } }
         if case .overview = w { queue.removeAll { if case .overview = $0 { return true }; return false } }
+        if case .junctionEnd = w { queue.removeAll { if case .junctionEnd = $0 { return true }; return false } }
         // Following again: an overview still waiting is not shown.
         if case .follow = w { queue.removeAll { if case .overview = $0 { return true }; return false } }
         queue.append(w)
@@ -430,8 +473,13 @@ public final class SNavMapBinding {
                     case .inset:
                         // While the map does not follow (N53) the room waits for `recenter`, which takes it.
                         guard self.following else { break }
-                        try await self.surface.startFollowing(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
+                        try await self.surface.startFollowing(zoom: self.junctionZoom ?? (self.close == true ? self.turnZoom : self.cruiseZoom),
+                                                              pitch: self.junctionZoom != nil ? self.junctionPitch : self.pitch,
                                                               bottomInset: self.bottomInset)
+                    case .junctionEnd:
+                        guard self.following, self.junctionZoom == nil else { break }
+                        await self.surface.setTrackingCamera(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
+                                                             seconds: 0.8)
                     case .follow:
                         try await self.surface.follow(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
                                                       bottomInset: self.bottomInset)
@@ -457,6 +505,7 @@ public final class SNavMapBinding {
         if fresh {
             for id in Self.layers where id != Self.alternativesLayer { await surface.removeLayer(id) }
             drawnTraffic = [:]
+            drawnRestricted = nil
             try await surface.addLines(Self.laterLayer, plan.later, color: "#93c5fd", width: 5, opacity: 0.9, zIndex: 1)
             try await surface.addLines(Self.legCasing, plan.current, color: "#1e3a8a", width: 11, opacity: 0.95, zIndex: 2)
             try await surface.addLines(Self.legLayer, plan.current, color: "#2563eb", width: 7, opacity: 1, zIndex: 3)
@@ -474,6 +523,29 @@ public final class SNavMapBinding {
         }
         try await surface.setLineProgressFollowingLocation(Self.legLayer)
         try await drawTraffic()
+        try await drawRestricted()
+    }
+
+    /// The stretches of the route the vehicle may not take (DESIGN N88) from the current leg on, orange over the
+    /// congestion colours; drawn again only when they changed.
+    private func drawRestricted() async throws {
+        var want: JSONValue?
+        if let r = nav.route, !r.legs.isEmpty {
+            let leg = max(0, min(nav.progress?.leg ?? 0, r.legs.count - 1))
+            let lines = SNavMapPlan.restricted(r, from: leg)
+            if lines["features"]?.arrayValue?.isEmpty == false { want = lines }
+        }
+        if want == drawnRestricted { return }
+        if let want {
+            if drawnRestricted != nil {
+                try await surface.setData(Self.restrictedLayer, want)
+            } else {
+                try await surface.addLines(Self.restrictedLayer, want, color: Self.restrictedColor, width: 7, opacity: 1, zIndex: 4)
+            }
+        } else {
+            await surface.removeLayer(Self.restrictedLayer)
+        }
+        drawnRestricted = want
     }
 
     /// Live traffic (N62) on the route from the current leg on: the congestion's coloured stretches over the route
@@ -528,6 +600,7 @@ public final class SNavMapBinding {
         drawnPins = nil
         drawnAlternatives = []
         drawnTraffic = [:]
+        drawnRestricted = nil
         dismissTraffic()
         arrowFor = nil
     }
@@ -565,6 +638,25 @@ public final class SNavMapBinding {
             try await surface.setLineArrow(Self.legLayer, from: nil, to: nil)
         }
         let isClose = next != nil && p.toNextManeuverM <= turnZoomWithinM
+        // The junction view (N81): only while following, not in the overview.
+        if junctionView, following, !overviewing,
+           let z = SNavMapPlan.junctionZoom(r, p, viewHeight: viewHeight, topInset: topInset, bottomInset: bottomInset,
+                                            pitch: junctionPitch, maxZoom: turnZoom) {
+            close = isClose
+            setJunctionShowing(true)
+            if junctionZoom.map({ abs($0 - z) >= 0.25 }) ?? true {
+                junctionZoom = z
+                await surface.setTrackingCamera(zoom: z, pitch: junctionPitch, seconds: 0.8)
+            }
+            return
+        }
+        if junctionZoom != nil {
+            junctionZoom = nil
+            setJunctionShowing(false)
+            close = isClose
+            await surface.setTrackingCamera(zoom: isClose ? turnZoom : cruiseZoom, pitch: pitch, seconds: 0.8)
+            return
+        }
         if isClose != close {
             close = isClose
             await surface.setTrackingZoom(isClose ? turnZoom : cruiseZoom, seconds: 0.8)

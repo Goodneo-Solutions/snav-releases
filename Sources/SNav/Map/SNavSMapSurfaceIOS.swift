@@ -119,6 +119,10 @@ public final class SNavSMapSurface: SNavMapSurface {
 
     public func setTrackingZoom(_ zoom: Double, seconds: Double) async { map.setTrackingCamera(zoom: zoom, duration: seconds) }
 
+    public func setTrackingCamera(zoom: Double, pitch: Double, seconds: Double) async {
+        map.setTrackingCamera(zoom: zoom, pitch: pitch, duration: seconds)
+    }
+
     public func setMaxFps(_ fps: Int?) async { map.setMaxFps(fps) }
 
     private var markerLayers = Set<String>()

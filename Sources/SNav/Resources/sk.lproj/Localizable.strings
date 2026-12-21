@@ -80,3 +80,20 @@
 "snav.traffic_works_ahead" = "Práce na ceste pred vami";
 "snav.traffic_slow_ahead" = "Pomalá premávka pred vami";
 "snav.traffic_reroute" = "Rýchlejšia trasa: premávka pred vami";
+"snav.arrival_left" = "Vľavo";
+"snav.arrival_right" = "Vpravo";
+"snav.roundabout_exit" = "%@. výjazd";
+
+/* The vehicle (DESIGN N86–N88): the truck chip, limits ahead, roads the vehicle may not take; {v} the figure in words */
+"snav.hazmat" = "Nebezpečný náklad";
+"snav.restriction_height" = "Obmedzenie výšky %@ pred vami. Vaše vozidlo je vyššie.";
+"snav.restriction_width" = "Obmedzenie šírky %@ pred vami. Vaše vozidlo je širšie.";
+"snav.restriction_length" = "Obmedzenie dĺžky %@ pred vami. Vaše vozidlo je dlhšie.";
+"snav.restriction_weight" = "Obmedzenie hmotnosti %@ pred vami. Vaše vozidlo je ťažšie.";
+"snav.restriction_axle_load" = "Obmedzenie zaťaženia nápravy %@ pred vami. Vaše vozidlo je ťažšie.";
+"snav.restriction_other" = "Zakázaná cesta pred vami. Vaše vozidlo tadiaľ nesmie.";
+"snav.route_restricted" = "Táto trasa vedie cestou, po ktorej vaše vozidlo nesmie ísť.";
+"snav.unit_metres" = "%@ metrov";
+"snav.unit_feet" = "%@ stôp";
+"snav.unit_tonnes" = "%@ ton";
+"snav.unit_tons" = "%@ krátkych ton";
