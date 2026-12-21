@@ -13,6 +13,15 @@
 "snav.unmute" = "Zrušiť stlmenie";
 "snav.exit" = "Zavrieť";
 "snav.recenter" = "Späť na moju polohu";
+"snav.recenter_short" = "Vycentrovať";
+"snav.overview" = "Prehľad";
+/* Settings while driving (DESIGN N70). */
+"snav.settings" = "Nastavenia navigácie";
+"snav.voice_guidance" = "Hlasové pokyny";
+"snav.speedometer_setting" = "Tachometer";
+"snav.speed_camera_alerts" = "Upozornenia na radary";
+"snav.speed_camera_voice_setting" = "Hlasové upozornenie na radary";
+"snav.traffic_on_route_setting" = "Doprava naživo na mojej trase";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Blížite sa: %@";
 "snav.arrived_at" = "Prišli ste: %@";

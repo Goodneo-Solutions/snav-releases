@@ -1,4 +1,5 @@
 import Combine
+import CoreLocation
 import SwiftUI
 #if os(iOS)
 import SMap
@@ -207,9 +208,12 @@ final class SNavViewModel: ObservableObject {
         if trafficCard != nil { trafficCard = nil }
     }
 
-    func bind(_ surface: SNavMapSurface, nav: NavController, bottomInset: Double) {
+    func bind(_ surface: SNavMapSurface, nav: NavController, bottomInset: Double, opensAtVehicle: Bool = true) {
         guard binding == nil else { return }
         let b = SNavMapBinding(surface: surface, nav: nav)
+        b.opensAtVehicle = opensAtVehicle
+        b.topInset = topInset
+        b.onOverviewChange.sink { [weak self] o in self?.overviewChanged(o) }.store(in: &followingBag)
         b.onTrafficSelected.sink { [weak self] e in self?.trafficCard = e }.store(in: &followingBag)
         b.bottomInset = inset ?? bottomInset
         b.recenterAfterS = SNavMapBinding.recenterSeconds(recenterAfterS)
@@ -223,6 +227,39 @@ final class SNavViewModel: ObservableObject {
         inset = points
         binding?.setBottomInset(points)
     }
+
+    /// The room at the top the overview keeps free (N67), now and for a binding made later.
+    private var topInset = 0.0
+    func setTopInset(_ points: Double) {
+        topInset = points
+        binding?.setTopInset(points)
+    }
+
+    /// Whether the map shows the overview (DESIGN N67): the binding's, published for the control.
+    @Published private(set) var overviewing = false
+    /// The app's handler of `onOverviewChanged`.
+    var overviewChangedHandler: ((Bool) -> Void)?
+
+    private func overviewChanged(_ o: Bool) {
+        if o != overviewing { overviewing = o }
+        followingHandle?.setOverviewing(o)
+        overviewChangedHandler?(o)
+    }
+
+    /// The whole route left (N67), as the overview control does.
+    func overview() { binding?.overview() }
+
+    /// The overview control's tap: the overview, or back to following when it shows (N67).
+    func toggleOverview() { if overviewing { recenter() } else { overview() } }
+
+    // MARK: settings while driving (N70)
+
+    /// The settings sheet shows.
+    @Published var settingsOpen = false
+    /// The driver's changes in the sheet for this run (nil: the app's value); a value the app passes later wins.
+    @Published var settingsOverride = SNavSettingsOverride()
+    /// The app's handler of `onSettingsChanged`.
+    var settingsChanged: ((SNavSettings) -> Void)?
 
     /// Follows the binding's `following` (N53): the button, the app's handler and its handle.
     private func followingChanged(_ f: Bool) {
@@ -247,6 +284,8 @@ final class SNavViewModel: ObservableObject {
         followingHandle = handle
         handle?.set(following)
         handle?.recenterCall = { [weak self] in self?.recenter() }
+        handle?.setOverviewing(overviewing)
+        handle?.overviewCall = { [weak self] in self?.overview() }
     }
 
     func disappear() {
@@ -255,6 +294,9 @@ final class SNavViewModel: ObservableObject {
         trafficCard = nil
         followingBag.removeAll()
         if !following { followingChanged(true) }
+        if overviewing { overviewChanged(false) }
+        settingsOpen = false
+        settingsOverride = SNavSettingsOverride()
         corridor?.detach()
         corridor = nil
         speaker?.detach()
@@ -272,10 +314,11 @@ final class SNavViewModel: ObservableObject {
 ///
 /// What arrival means is the app's: `onArrive` gets the stop (with its orders) and guidance goes on to the next.
 ///
-/// The controls over the map, on the right above the bottom area: the voice button (mute / unmute, `voiceButton`) and,
-/// with `onExit`, a close control; once the driver moved the map, the back-to-the-vehicle button on top of them (or at
-/// the app's corner, `recenterButton`) until it follows again — by a tap, or by itself `recenterAfter` seconds later
-/// (DESIGN N53–N55). The end of the run: `onRunEnded` once the last stop is finished, and a panel at the
+/// The controls over the map, on the right above the bottom area: the voice button (mute / unmute, `voiceButton`), the
+/// overview control (`overviewButton`, N67), the settings control (`settingsButton`, N70) and, with `onExit`, a close
+/// control; once the driver moved the map, the re-center pill at the bottom left (or at the app's corner,
+/// `recenterButton`) until it follows again — by a tap, or by itself `recenterAfter` seconds later (DESIGN N53–N55,
+/// N66). The map opens at the vehicle (N65); the speedometer sits at the top right under the banner (N69). The end of the run: `onRunEnded` once the last stop is finished, and a panel at the
 /// bottom in place of the card (`runEndedSlot`'s view; without one and with `onExit`, "End of the run" and "Close").
 /// The map keeps the room of the bottom area and of the arrival panel free under the vehicle, measured as they are
 /// laid out (`bottomInset` sets one figure instead).
@@ -309,8 +352,13 @@ public struct SNavView: View {
     private var corridor = false
     private var corridorChanged: ((SNavCorridorState) -> Void)?
     private var recenterAfterSeconds: Double?
-    private var recenterPlacement: SNavRecenterPlacement? = SNavRecenterPlacement()
-    private var speedometerPlacement: SNavPlacement? = SNavPlacement(corner: .bottomLeft)
+    private var recenterPlacement: SNavRecenterPlacement? = SNavView.recenterDefault
+    private var speedometerPlacement: SNavPlacement? = SNavView.speedometerDefault
+    private var showsOverviewButton = true
+    private var overviewChanged: ((Bool) -> Void)?
+    private var showsSettingsButton = true
+    private var trafficAllowed = true
+    private var settingsChanged: ((SNavSettings) -> Void)?
     private var camerasPlacement: SNavPlacement?
     private var cameraVoice = true
     private var trafficOn = true
@@ -500,8 +548,9 @@ public struct SNavView: View {
         return v
     }
 
-    /// The back-to-the-vehicle button (DESIGN N53, N55), shown while the map does not follow: its place (the default:
-    /// the top of the controls, above the close control and the voice button), or nil for none — an app with its own
+    /// The re-center pill (DESIGN N53, N55, N66), shown while the map does not follow: its place (the default: bottom
+    /// left, above the bottom area; `SNavRecenterPlacement(corner: .bottomRight)` the top of the controls column), or
+    /// nil for none — an app with its own
     /// button reads `onFollowingChanged` / `following(_:)` and calls `SNavFollowing.recenter()`. It may change while
     /// the view is shown. sNav keeps no setting: the app keeps the driver's choice and passes it.
     public func recenterButton(_ placement: SNavRecenterPlacement?) -> SNavView {
@@ -525,10 +574,107 @@ public struct SNavView: View {
         return v
     }
 
+    // MARK: overview (N67)
+
+    /// The overview control in the controls column, above the voice button (DESIGN N67; default true): a tap shows the
+    /// whole route left north up, a second tap (or the re-center pill) follows again. False hides it; the app can still
+    /// call `SNavFollowing.overview()`. Hidden in free drive.
+    public func overviewButton(_ shown: Bool = true) -> SNavView {
+        var v = self
+        v.showsOverviewButton = shown
+        return v
+    }
+
+    /// The overview started or ended (DESIGN N67). Read when the view appears.
+    public func onOverviewChanged(_ handler: @escaping (_ overviewing: Bool) -> Void) -> SNavView {
+        var v = self
+        v.overviewChanged = handler
+        return v
+    }
+
+    // MARK: settings while driving (N70)
+
+    /// The settings control in the controls column, above the overview control (DESIGN N70; default true): a sheet of
+    /// switches (voice guidance, speedometer, speed camera alerts, their voice, live traffic on the route) applied at
+    /// once for the run. False hides it.
+    public func settingsButton(_ shown: Bool = true) -> SNavView {
+        var v = self
+        v.showsSettingsButton = shown
+        return v
+    }
+
+    /// Whether the settings sheet may offer live traffic on the route (DESIGN N70; default true): false for an app
+    /// that turned it off for good. The switch shows only when the route lets the driver see traffic as well.
+    public func trafficOnRouteAllowed(_ allowed: Bool) -> SNavView {
+        var v = self
+        v.trafficAllowed = allowed
+        return v
+    }
+
+    /// The driver changed a setting in the settings sheet (DESIGN N70): all of them as they are now. sNav keeps none:
+    /// the app stores them and passes them back as its options (`voice`, `speedometer`, `speedCameras`,
+    /// `speedCameraVoice`, `trafficOnRoute`); a value it passes later wins over the driver's change.
+    public func onSettingsChanged(_ handler: @escaping (SNavSettings) -> Void) -> SNavView {
+        var v = self
+        v.settingsChanged = handler
+        return v
+    }
+
+    var overviewButtonShown: Bool { showsOverviewButton }
+    var settingsButtonShown: Bool { showsSettingsButton }
+    var trafficOnRouteAllowedValue: Bool { trafficAllowed }
+
+    /// The defaults (DESIGN N66, N69): the re-center pill bottom left, the speedometer top right.
+    public static let recenterDefault = SNavRecenterPlacement(corner: .bottomLeft)
+    public static let speedometerDefault = SNavPlacement(corner: .topRight)
+    /// The camera chip's place when the settings sheet turns cameras on and the app gave none (N70).
+    public static let speedCamerasDefault = SNavPlacement(corner: .topRight)
+
+    /// The speedometer's place now: the app's, or as the driver set it in the sheet (N70).
+    var speedometerNow: SNavPlacement? {
+        guard let on = model.settingsOverride.speedometer else { return speedometerPlacement }
+        return on ? (speedometerPlacement ?? Self.speedometerDefault) : nil
+    }
+
+    /// The camera chip's place now (nil: cameras off): the app's, or as the driver set it in the sheet (N70).
+    var camerasNow: SNavPlacement? {
+        guard let on = model.settingsOverride.speedCameras else { return camerasPlacement }
+        return on ? (camerasPlacement ?? Self.speedCamerasDefault) : nil
+    }
+
+    var cameraVoiceNow: Bool { model.settingsOverride.speedCameraVoice ?? cameraVoice }
+    var trafficNow: Bool { model.settingsOverride.trafficOnRoute ?? trafficOn }
+
+    /// The settings as the sheet shows them now (N70).
+    var settingsNow: SNavSettings {
+        SNavSettings(voice: model.voiceOn, speedometer: speedometerNow != nil, speedCameras: camerasNow != nil,
+                     speedCameraVoice: cameraVoiceNow, trafficOnRoute: trafficNow)
+    }
+
+    /// The sheet offers live traffic: the route lets the driver see it and the app allows it.
+    private var trafficRowShown: Bool { trafficAllowed && nav.route?.driverTraffic != false }
+
+    /// A switch of the sheet turned (N70): applied at once, then told to the app with every setting.
+    private func applySetting(_ row: SNavSettingsRow, _ on: Bool) {
+        var after = settingsNow
+        after[row] = on
+        switch row {
+        case .voice:
+            model.setVoice(on)
+            voiceChanged?(on)
+        case .speedometer: model.settingsOverride.speedometer = on
+        case .speedCameras: model.settingsOverride.speedCameras = on
+        case .speedCameraVoice: model.settingsOverride.speedCameraVoice = on
+        case .trafficOnRoute: model.settingsOverride.trafficOnRoute = on
+        }
+        settingsChanged?(after)
+    }
+
     // MARK: speedometer and speed cameras (N56–N60)
 
-    /// The speedometer and the speed-limit badge (DESIGN N56): their place — the default bottom left, where the badge
-    /// always was, the speed beside the badge — or nil for neither. It may change while the view is shown. sNav keeps
+    /// The speedometer and the speed-limit badge (DESIGN N56, N69): their place — the default top right under the
+    /// banner, the badge first and the speed beside it; bottom left without `x` / `y` in the row above the bottom area —
+    /// or nil for neither. It may change while the view is shown. sNav keeps
     /// no setting: the app keeps the driver's choice and passes it.
     public func speedometer(_ placement: SNavPlacement?) -> SNavView {
         var v = self
@@ -571,7 +717,7 @@ public struct SNavView: View {
     var speedCameraVoiceValue: Bool { cameraVoice }
 
     /// The speedometer and badge sit in the bottom row (N56): bottom left without a distance of the app's.
-    private var speedInRow: Bool { speedometerPlacement.map { $0.corner == .bottomLeft && $0.x == nil && $0.y == nil } ?? false }
+    private var speedInRow: Bool { speedometerNow.map { $0.corner == .bottomLeft && $0.x == nil && $0.y == nil } ?? false }
 
     var recenterAfterValue: Double? { recenterAfterSeconds }
     var recenterPlacementValue: SNavRecenterPlacement? { recenterPlacement }
@@ -612,7 +758,7 @@ public struct SNavView: View {
     var guidance: SNavGuidanceState {
         SNavGuidanceState(state: nav.state, progress: nav.progress, online: nav.online, speeding: nav.speeding,
                           alternatives: nav.alternatives, miles: miles, alerted: model.alerted, speedMps: nav.lastSpeed,
-                          cameras: camerasPlacement != nil)
+                          cameras: camerasNow != nil)
     }
 
     /// The app's room at the bottom (`mapBottomInset`).
@@ -665,10 +811,12 @@ public struct SNavView: View {
             let inset = mapInset(size: geo.size, side: side, bottom: bottomHeight, safeBottom: geo.safeAreaInsets.bottom)
             let g = guidance
             let rowSpeed = speedInRow && (g.speedLimit != nil || g.speedometer != nil)
+            let showsOverview = showsOverviewButton && !g.freeDrive && nav.route != nil
             ZStack(alignment: .bottom) {
                 map.ignoresSafeArea()
-                    .onAppear { model.setInset(inset) }
+                    .onAppear { model.setInset(inset); model.setTopInset(Double(topHeight)) }
                     .onChange(of: inset) { model.setInset($0) }
+                    .onChange(of: topHeight) { model.setTopInset(Double($0)) }
                 // A tap anywhere else closes the traffic card (N62).
                 if model.trafficCard != nil {
                     Color.black.opacity(0.001).ignoresSafeArea().onTapGesture { model.dismissTraffic() }
@@ -701,11 +849,11 @@ public struct SNavView: View {
                     Spacer()
                     // The limit badge and the controls, above the bottom area whatever its height (under the arrival
                     // panel when it is open over them).
-                    if rowSpeed || showsVoiceButton || exit != nil || (showsRecenter && recenterInControls) {
+                    if rowSpeed || showsVoiceButton || exit != nil || (showsRecenter && recenterInControls) || showsOverview || showsSettingsButton {
                         HStack(alignment: .bottom) {
                             if rowSpeed { SNavSpeedCluster(limit: g.speedLimit, speed: g.speedometer, texts: texts) }
                             Spacer()
-                            controls
+                            controls(overview: showsOverview)
                         }
                     }
                     // The bottom area, measured as it is laid out: the map keeps its room free under the vehicle.
@@ -750,35 +898,52 @@ public struct SNavView: View {
                                              top: topHeight,
                                              side: showsArrival && side ? min(420, max(300, geo.size.width * 0.36)) + 12 : 0,
                                              limit: false)
-                if !speedInRow, let p = speedometerPlacement, g.speedLimit != nil || g.speedometer != nil {
+                let clusterShown = g.speedLimit != nil || g.speedometer != nil
+                if !speedInRow, let p = speedometerNow, clusterShown {
                     SNavSpeedCluster(limit: g.speedLimit, speed: g.speedometer, texts: texts)
                         .padding(Self.recenterPadding(p, room: room))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
                 }
-                if let p = camerasPlacement, let chip = g.camera {
-                    let cameraRoom = SNavRecenterRoom(bottom: room.bottom, top: room.top, trailing: room.trailing, limit: rowSpeed)
+                if let p = camerasNow, let chip = g.camera {
+                    // Under the speedometer when both are at their default top-right place (N69).
+                    let under = clusterShown && p == Self.speedCamerasDefault && speedometerNow == Self.speedometerDefault
+                        ? Self.clusterHeight(g) + Self.stackGap : 0
+                    let cameraRoom = SNavRecenterRoom(bottom: room.bottom, top: room.top + under, trailing: room.trailing, limit: rowSpeed)
                     SNavCameraChipView(chip: chip, distance: chip.distanceM.map { texts.distance($0, miles: miles) }, texts: texts)
                         .padding(Self.recenterPadding(p, room: cameraRoom))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: p.corner.alignment)
+                }
+                // Settings while driving (N70), over everything.
+                if model.settingsOpen {
+                    SNavSettingsSheet(settings: settingsNow, traffic: trafficRowShown, texts: texts,
+                                      onChange: { applySetting($0, $1) }, close: { model.settingsOpen = false })
+                        .transition(.move(edge: .bottom))
                 }
             }
         }
         .onAppear {
             model.recenterAfterS = recenterAfterSeconds
+            model.overviewChangedHandler = overviewChanged
+            model.settingsChanged = settingsChanged
             model.followingChanged = followingChanged
             model.connect(followingHandle)
             model.chime = chime
-            model.cameraVoice = cameraVoice
-            nav.setSpeedCameras(camerasPlacement != nil)
-            nav.setTrafficOnRoute(trafficOn)
+            model.cameraVoice = cameraVoiceNow
+            nav.setSpeedCameras(camerasNow != nil)
+            nav.setTrafficOnRoute(trafficNow)
             model.audioSession = setsAudioSession
             model.appear(nav: nav, voice: voice, positions: positions, onArrive: onArrive, continuous: continuousOptions, onRunEnded: runEnded)
             keepCorridor()
         }
         .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
-        .onChange(of: camerasPlacement != nil) { [nav] on in nav.setSpeedCameras(on) }
-        .onChange(of: cameraVoice) { model.cameraVoice = $0 }
-        .onChange(of: trafficOn) { [nav] on in nav.setTrafficOnRoute(on) }
+        .onChange(of: camerasNow != nil) { [nav] on in nav.setSpeedCameras(on) }
+        .onChange(of: cameraVoiceNow) { model.cameraVoice = $0 }
+        .onChange(of: trafficNow) { [nav] on in nav.setTrafficOnRoute(on) }
+        // A value the app passes later wins over the driver's change in the sheet (N70).
+        .onChange(of: speedometerPlacement) { _ in model.settingsOverride.speedometer = nil }
+        .onChange(of: camerasPlacement) { _ in model.settingsOverride.speedCameras = nil }
+        .onChange(of: cameraVoice) { _ in model.settingsOverride.speedCameraVoice = nil }
+        .onChange(of: trafficOn) { _ in model.settingsOverride.trafficOnRoute = nil }
         .onChange(of: followingHandle.map(ObjectIdentifier.init)) { _ in model.connect(followingHandle) }
         .onChange(of: voice) { on in
             // The app's own switch: followed unless the view is there already (a tap the app kept and gave back).
@@ -823,12 +988,15 @@ public struct SNavView: View {
         return max(0, min(want, most))
     }
 
-    /// The controls over the map, on the right above the bottom area: the back-to-the-vehicle button while the map does
-    /// not follow (its default place, N55), the close control (with `onExit`) and the voice button.
-    @ViewBuilder private var controls: some View {
-        VStack(spacing: 10) {
+    /// The controls over the map, on the right above the bottom area: the re-center pill while the map does not follow
+    /// when the app put it there (`{corner: bottomRight}`, N55, N66), the close control (with `onExit`), the settings
+    /// control (N70), the overview control (N67) and the voice button.
+    @ViewBuilder private func controls(overview: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 10) {
             if showsRecenter && recenterInControls { SNavRecenterButton(texts: texts) { model.recenter() } }
             if let exit { SNavExitButton(texts: texts, action: exit) }
+            if showsSettingsButton { SNavSettingsButton(texts: texts) { model.settingsOpen = true } }
+            if overview { SNavOverviewButton(active: model.overviewing, texts: texts) { model.toggleOverview() } }
             if showsVoiceButton {
                 SNavVoiceButton(muted: !model.voiceOn, texts: texts) { muted in
                     model.setVoice(!muted)
@@ -881,15 +1049,34 @@ public struct SNavView: View {
         #endif
     }
 
+    /// The map's options with the opening camera (DESIGN N65): at the vehicle (`SNavMapBinding.openingCamera`) when the
+    /// app gave no centre of its own, so sMap's whole-world default is never drawn.
+    static func openingOptions(_ options: SMapOptions, nav: NavController, bottomInset: Double) -> SMapOptions {
+        guard options.center == nil,
+              let c = SNavMapBinding.openingCamera(fix: nav.lastFix, route: nav.route, zoom: SNavMapBinding.defaultCruiseZoom,
+                                                   pitch: SNavMapBinding.defaultPitch, bottomInset: bottomInset) else { return options }
+        var o = options
+        o.center = CLLocationCoordinate2D(latitude: c.center.lat, longitude: c.center.lng)
+        o.zoom = c.zoom
+        o.bearing = c.bearing
+        o.pitch = c.pitch
+        return o
+    }
+
     @ViewBuilder private var map: some View {
+        // The app's own camera is kept (N65); else the binding puts the camera at the vehicle at once as well.
+        let own = mapOptions.center != nil
+        let options = Self.openingOptions(mapOptions, nav: nav, bottomInset: Self.cardInset)
         #if os(iOS)
-        SMapSwiftUIView(options: mapOptions) { m in
+        SMapSwiftUIView(options: options) { m in
             model.mapView = m
-            model.bind(SNavSMapSurface(map: m), nav: nav, bottomInset: Self.cardInset)
+            model.bind(SNavSMapSurface(map: m), nav: nav, bottomInset: Self.cardInset, opensAtVehicle: !own)
             keepCorridor()
         }
         #elseif os(macOS)
-        SMapMacSwiftUIView(options: mapOptions) { m in model.bind(SNavSMapMacSurface(map: m), nav: nav, bottomInset: Self.cardInset) }
+        SMapMacSwiftUIView(options: options) { m in
+            model.bind(SNavSMapMacSurface(map: m), nav: nav, bottomInset: Self.cardInset, opensAtVehicle: !own)
+        }
         #endif
     }
 
@@ -1021,11 +1208,11 @@ struct SNavRunEnd: Equatable {
     }
 }
 
-/// Where the back-to-the-vehicle button sits (DESIGN N55): a corner of the view and the distance from its edges
-/// (points), counted inside the room the view's own panels leave — the bottom corners above the bottom area and the
-/// open arrival panel, the top corners under the banner and what stacks under it. The default, bottom right without
-/// `x` / `y`, is the top of the controls column (above the close control and the voice button); bottom left without
-/// `y` keeps clear of the speed-limit badge.
+/// Where the re-center pill sits (DESIGN N55, N66): a corner of the view and the distance from its edges (points),
+/// counted inside the room the view's own panels leave — the bottom corners above the bottom area and the open arrival
+/// panel, the top corners under the banner and what stacks under it. Bottom right without `x` / `y` is the top of the
+/// controls column; bottom left without `y` (the view's default, `SNavView.recenterDefault`) stacks 8 points above
+/// the speedometer when that is at the bottom left too.
 public struct SNavRecenterPlacement: Equatable {
     public enum Corner: String, CaseIterable {
         case bottomRight, bottomLeft, topRight, topLeft
@@ -1053,7 +1240,7 @@ public struct SNavRecenterPlacement: Equatable {
         self.corner = corner; self.x = x; self.y = y
     }
 
-    /// The default place: the top of the controls.
+    /// Bottom right without `x` / `y`: the top of the controls column (the default before N66).
     public var isDefault: Bool { corner == .bottomRight && x == nil && y == nil }
 }
 
@@ -1077,6 +1264,12 @@ extension SNavView {
     /// The speed-limit badge's height (the US sign, the taller) and the gap kept above it (N55).
     static let limitBadgeHeight: CGFloat = 64
     static let recenterGap: CGFloat = 12
+    /// The gap between stacked overlays (N66, N69).
+    static let stackGap: CGFloat = 8
+
+    /// The speedometer and limit badge's height (N69): the US sign's when it shows, else the round badge's and the
+    /// speedometer's.
+    static func clusterHeight(_ g: SNavGuidanceState) -> CGFloat { g.speedLimit?.miles == true ? limitBadgeHeight : 56 }
 
     /// The room the panels leave (N55): `bottom` the bottom area's measured height (0 none), `sheet` the arrival
     /// panel's height at rest when it shows at the bottom, `top` what stacks under the top edge, `side` the arrival
@@ -1095,8 +1288,9 @@ extension SNavView {
             e.top = room.top + y
         } else {
             e.bottom = room.bottom + y
-            // Bottom left without a distance of the app's: above the speed-limit badge when it shows.
-            if p.corner.left && p.y == nil && room.limit { e.bottom += limitBadgeHeight + 10 }
+            // Bottom left without a distance of the app's: 8 points above the speedometer and limit badge when they show
+            // there (N66), which sit 8 points above the room.
+            if p.corner.left && p.y == nil && room.limit { e.bottom = room.bottom + stackGap + limitBadgeHeight + stackGap }
         }
         return e
     }
@@ -1123,6 +1317,24 @@ public final class SNavFollowing: ObservableObject {
     public func recenter() { recenterCall?() }
 
     func set(_ f: Bool) { if f != following { following = f } }
+
+    /// Whether the map shows the overview (DESIGN N67).
+    @Published public private(set) var overviewing = false
+    var overviewCall: (() -> Void)?
+
+    /// The whole route left, north up (DESIGN N67; nothing before the view's map is ready or without a route);
+    /// `recenter()` ends it.
+    public func overview() { overviewCall?() }
+
+    func setOverviewing(_ o: Bool) { if o != overviewing { overviewing = o } }
+}
+
+/// The driver's changes in the settings sheet for the run (DESIGN N70): nil keeps the app's value.
+struct SNavSettingsOverride: Equatable {
+    var speedometer: Bool?
+    var speedCameras: Bool?
+    var speedCameraVoice: Bool?
+    var trafficOnRoute: Bool?
 }
 
 /// The bottom area's height as it is laid out.
@@ -1202,12 +1414,33 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.trafficOnRoute(newValue) }
     }
 
+    /// The overview control (`SNavView.overviewButton`, DESIGN N67); default true.
+    public var overviewButton: Bool {
+        get { rootView.overviewButtonShown }
+        set { rootView = rootView.overviewButton(newValue) }
+    }
+
+    /// The settings control (`SNavView.settingsButton`, DESIGN N70); default true.
+    public var settingsButton: Bool {
+        get { rootView.settingsButtonShown }
+        set { rootView = rootView.settingsButton(newValue) }
+    }
+
+    /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
+    public var trafficOnRouteAllowed: Bool {
+        get { rootView.trafficOnRouteAllowedValue }
+        set { rootView = rootView.trafficOnRouteAllowed(newValue) }
+    }
+
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
     /// one the app gave with `SNavView.following(_:)`).
     public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
 
     /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
     public func recenter() { following.recenter() }
+
+    /// The whole route left, north up (DESIGN N67), as the overview control does.
+    public func overview() { following.overview() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -1285,12 +1518,33 @@ public final class SNavNSView: NSHostingView<SNavView> {
         set { rootView = rootView.trafficOnRoute(newValue) }
     }
 
+    /// The overview control (`SNavView.overviewButton`, DESIGN N67); default true.
+    public var overviewButton: Bool {
+        get { rootView.overviewButtonShown }
+        set { rootView = rootView.overviewButton(newValue) }
+    }
+
+    /// The settings control (`SNavView.settingsButton`, DESIGN N70); default true.
+    public var settingsButton: Bool {
+        get { rootView.settingsButtonShown }
+        set { rootView = rootView.settingsButton(newValue) }
+    }
+
+    /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
+    public var trafficOnRouteAllowed: Bool {
+        get { rootView.trafficOnRouteAllowedValue }
+        set { rootView = rootView.trafficOnRouteAllowed(newValue) }
+    }
+
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
     /// one the app gave with `SNavView.following(_:)`).
     public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
 
     /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
     public func recenter() { following.recenter() }
+
+    /// The whole route left, north up (DESIGN N67), as the overview control does.
+    public func overview() { following.overview() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -1365,12 +1619,33 @@ public final class SNavViewController: NSHostingController<SNavView> {
         set { rootView = rootView.trafficOnRoute(newValue) }
     }
 
+    /// The overview control (`SNavView.overviewButton`, DESIGN N67); default true.
+    public var overviewButton: Bool {
+        get { rootView.overviewButtonShown }
+        set { rootView = rootView.overviewButton(newValue) }
+    }
+
+    /// The settings control (`SNavView.settingsButton`, DESIGN N70); default true.
+    public var settingsButton: Bool {
+        get { rootView.settingsButtonShown }
+        set { rootView = rootView.settingsButton(newValue) }
+    }
+
+    /// Whether the settings sheet may offer live traffic (`SNavView.trafficOnRouteAllowed`, DESIGN N70); default true.
+    public var trafficOnRouteAllowed: Bool {
+        get { rootView.trafficOnRouteAllowedValue }
+        set { rootView = rootView.trafficOnRouteAllowed(newValue) }
+    }
+
     /// The map's following (DESIGN N53): `following.following`, `following.recenter()` (the view's own handle, or the
     /// one the app gave with `SNavView.following(_:)`).
     public var following: SNavFollowing { rootView.followingHandleValue ?? SNavFollowing() }
 
     /// The map follows the vehicle again (DESIGN N53), as the back-to-the-vehicle button does.
     public func recenter() { following.recenter() }
+
+    /// The whole route left, north up (DESIGN N67), as the overview control does.
+    public func overview() { following.overview() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

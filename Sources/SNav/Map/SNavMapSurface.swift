@@ -40,6 +40,33 @@ public protocol SNavMapSurface: AnyObject {
     /// while the map follows; a pan ends tracking) and the camera's moves (`onMove`, every frame); nils stop telling
     /// (DESIGN N53, N54). Called after `startFollowing` and before `stopFollowing`.
     func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async
+    /// Puts the camera at once, no animation (sMap's `jumpTo`): the guidance map's opening view (DESIGN N65).
+    func jumpTo(_ camera: SNavCamera) async
+    /// The overview (DESIGN N67): tracking ends (`none`), then the camera fits `points` north up and flat (bearing 0,
+    /// pitch 0) with `padding` (points from each edge), easing in `seconds` (sMap's `fitBounds`).
+    func showOverview(_ points: [LngLat], padding: SNavInsets, seconds: Double) async throws
+}
+
+/// A camera of the map (DESIGN N65): centre, zoom, bearing (degrees from north) and pitch (degrees).
+public struct SNavCamera: Equatable, Sendable {
+    public var center: LngLat
+    public var zoom: Double
+    public var bearing: Double
+    public var pitch: Double
+    public init(center: LngLat, zoom: Double, bearing: Double, pitch: Double) {
+        self.center = center; self.zoom = zoom; self.bearing = bearing; self.pitch = pitch
+    }
+}
+
+/// Room kept free at the edges of the map (points), for the overview's fit (DESIGN N67).
+public struct SNavInsets: Equatable, Sendable {
+    public var top: Double
+    public var bottom: Double
+    public var left: Double
+    public var right: Double
+    public init(top: Double, bottom: Double, left: Double, right: Double) {
+        self.top = top; self.bottom = bottom; self.left = left; self.right = right
+    }
 }
 
 public extension SNavMapSurface {
@@ -53,6 +80,12 @@ public extension SNavMapSurface {
 
     /// Nothing told (an app's own surface): the binding takes the map as always following.
     func watchTracking(_ onTracking: ((_ mode: String) -> Void)?, onMove: (() -> Void)?) async {}
+
+    /// No opening camera (an app's own surface): the map opens where it does.
+    func jumpTo(_ camera: SNavCamera) async {}
+
+    /// No overview (an app's own surface): the camera stays.
+    func showOverview(_ points: [LngLat], padding: SNavInsets, seconds: Double) async throws {}
 
     func setStopMarkers(_ id: String, _ geoJSON: JSONValue, zIndex: Int) async throws {
         await removeLayer(id)

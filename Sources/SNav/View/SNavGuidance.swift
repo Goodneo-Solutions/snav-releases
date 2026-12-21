@@ -476,30 +476,182 @@ public struct SNavExitButton: View {
     public var body: some View { SNavRoundButton(symbol: "xmark", label: texts.exit, action: action) }
 }
 
-/// The back-to-the-vehicle button of the guidance view (DESIGN N53): round as the voice button, with a navigation arrow
-/// pointing up in the route's dark blue; its name is `SNavTexts.recenter`. Shown while the map does not follow.
+/// The back-to-the-vehicle button of the guidance view (DESIGN N53, N66), drawn as Google Maps draws it: a white pill
+/// 44 points high with the navigation arrow in blue and "Re-center" (`SNavTexts.recenterShort`) in dark text, a shadow
+/// as the other controls; its accessibility name is the long `SNavTexts.recenter`. Shown while the map does not follow.
 public struct SNavRecenterButton: View {
     public let texts: SNavTexts
     public let action: () -> Void
 
     public init(texts: SNavTexts = SNavTexts(), action: @escaping () -> Void) { self.texts = texts; self.action = action }
 
-    /// The glyph's colour, fill and outline (#1e3a8a).
-    static let color = Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)
+    /// The glyph's colour (#2563eb, the route's blue) and the text's (#1f2937).
+    static let color = Color(red: 0x25 / 255, green: 0x63 / 255, blue: 0xEB / 255)
+    static let textColor = Color(red: 0x1F / 255, green: 0x29 / 255, blue: 0x37 / 255)
 
     public var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle().fill(Color.white)
-                SNavRecenterArrow().fill(Self.color)
-                SNavRecenterArrow().stroke(Self.color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            HStack(spacing: 6) {
+                ZStack {
+                    SNavRecenterArrow().fill(Self.color)
+                    SNavRecenterArrow().stroke(Self.color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                }
+                .frame(width: 32, height: 32)
+                Text(texts.recenterShort)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Self.textColor)
+                    .lineLimit(1)
             }
-            .frame(width: SNavRoundButton.size, height: SNavRoundButton.size)
-            .contentShape(Circle())
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .frame(height: SNavRoundButton.size)
+            .background(Capsule().fill(Color.white))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .shadow(color: Color.black.opacity(0.2), radius: 3, x: 0, y: 2)
         .accessibilityLabel(texts.recenter)
+    }
+}
+
+/// The overview control (DESIGN N67): a round control with a route between two points; blue while the overview shows.
+/// Its name is `SNavTexts.overview`.
+public struct SNavOverviewButton: View {
+    public let active: Bool
+    public let texts: SNavTexts
+    public let action: () -> Void
+
+    public init(active: Bool = false, texts: SNavTexts = SNavTexts(), action: @escaping () -> Void) {
+        self.active = active; self.texts = texts; self.action = action
+    }
+
+    /// The glyph: a route line between two pins.
+    public static let symbol = "point.topleft.down.curvedto.point.bottomright.up"
+
+    public var body: some View {
+        SNavRoundButton(symbol: Self.symbol, label: texts.overview,
+                        color: active ? SNavRecenterButton.color : Color(red: 0x1F / 255, green: 0x29 / 255, blue: 0x37 / 255), action: action)
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// The settings control (DESIGN N70): a round control with a gear; its name is `SNavTexts.settings`.
+public struct SNavSettingsButton: View {
+    public let texts: SNavTexts
+    public let action: () -> Void
+
+    public init(texts: SNavTexts = SNavTexts(), action: @escaping () -> Void) { self.texts = texts; self.action = action }
+
+    public var body: some View { SNavRoundButton(symbol: "gearshape.fill", label: texts.settings, action: action) }
+}
+
+/// The driver's settings while driving (DESIGN N70), as the settings sheet shows them and `onSettingsChanged` tells
+/// them: the voice, the speedometer, speed camera alerts, their voice and live traffic on the route.
+public struct SNavSettings: Equatable, Sendable {
+    public var voice: Bool
+    public var speedometer: Bool
+    public var speedCameras: Bool
+    public var speedCameraVoice: Bool
+    public var trafficOnRoute: Bool
+
+    public init(voice: Bool, speedometer: Bool, speedCameras: Bool, speedCameraVoice: Bool, trafficOnRoute: Bool) {
+        self.voice = voice; self.speedometer = speedometer; self.speedCameras = speedCameras
+        self.speedCameraVoice = speedCameraVoice; self.trafficOnRoute = trafficOnRoute
+    }
+}
+
+/// One switch of the settings sheet (N70).
+enum SNavSettingsRow: String, CaseIterable {
+    case voice, speedometer, speedCameras, speedCameraVoice, trafficOnRoute
+
+    func label(_ t: SNavTexts) -> String {
+        switch self {
+        case .voice: return t.voiceGuidance
+        case .speedometer: return t.speedometerSetting
+        case .speedCameras: return t.speedCameraAlerts
+        case .speedCameraVoice: return t.speedCameraVoiceSetting
+        case .trafficOnRoute: return t.trafficOnRouteSetting
+        }
+    }
+
+    /// The rows the sheet shows: the camera voice only while cameras are on, live traffic only when the route lets the
+    /// driver see it and the app allows it.
+    static func shown(_ s: SNavSettings, traffic: Bool) -> [SNavSettingsRow] {
+        allCases.filter {
+            switch $0 {
+            case .speedCameraVoice: return s.speedCameras
+            case .trafficOnRoute: return traffic
+            default: return true
+            }
+        }
+    }
+}
+
+extension SNavSettings {
+    subscript(row: SNavSettingsRow) -> Bool {
+        get {
+            switch row {
+            case .voice: return voice
+            case .speedometer: return speedometer
+            case .speedCameras: return speedCameras
+            case .speedCameraVoice: return speedCameraVoice
+            case .trafficOnRoute: return trafficOnRoute
+            }
+        }
+        set {
+            switch row {
+            case .voice: voice = newValue
+            case .speedometer: speedometer = newValue
+            case .speedCameras: speedCameras = newValue
+            case .speedCameraVoice: speedCameraVoice = newValue
+            case .trafficOnRoute: trafficOnRoute = newValue
+            }
+        }
+    }
+}
+
+/// The settings sheet (DESIGN N70): a white sheet at the bottom titled "Navigation settings" with its switches, each
+/// applied at once (`onChange` gets the row and its new value); a tap outside or a swipe down closes it.
+struct SNavSettingsSheet: View {
+    let settings: SNavSettings
+    let traffic: Bool
+    let texts: SNavTexts
+    let onChange: (SNavSettingsRow, Bool) -> Void
+    let close: () -> Void
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.25).ignoresSafeArea().onTapGesture(perform: close)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Capsule().fill(Color.gray.opacity(0.4)).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                Text(texts.settings).font(.system(size: 18, weight: .bold)).padding(.bottom, 6)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(SNavSettingsRow.shown(settings, traffic: traffic), id: \.self) { row in
+                    Toggle(row.label(texts), isOn: Binding(get: { settings[row] }, set: { onChange(row, $0) }))
+                        .font(.system(size: 16))
+                        .toggleStyle(.switch)
+                        .tint(SNavRecenterButton.color)
+                        .padding(.vertical, 6)
+                }
+            }
+            .foregroundColor(.black)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 560)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.white).ignoresSafeArea(edges: .bottom))
+            .shadow(radius: 8)
+            .offset(y: max(0, drag))
+            .gesture(DragGesture()
+                .onChanged { drag = $0.translation.height }
+                .onEnded { e in
+                    if e.translation.height > 80 { close() }
+                    drag = 0
+                })
+        }
     }
 }
 

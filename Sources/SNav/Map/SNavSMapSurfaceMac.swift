@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreLocation
 import Foundation
 import SMapMac
 import WebKit
@@ -27,6 +28,19 @@ public final class SNavSMapMacSurface: SNavMapSurface {
     public func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws {
         try await js("m.setTracking('followCourse', {zoom: zoom, pitch: pitch, padding: {top: 0, bottom: bottom, left: 0, right: 0}});",
                      ["zoom": zoom, "pitch": pitch, "bottom": bottomInset])
+    }
+
+    public func jumpTo(_ camera: SNavCamera) async {
+        map.jumpTo(SMapCameraOptions(center: CLLocationCoordinate2D(latitude: camera.center.lat, longitude: camera.center.lng),
+                                     zoom: camera.zoom, bearing: camera.bearing, pitch: camera.pitch))
+    }
+
+    public func showOverview(_ points: [LngLat], padding: SNavInsets, seconds: Double) async throws {
+        try await js("m.setTracking('none');")
+        guard !points.isEmpty else { return }
+        map.fitBounds(.positions(points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }),
+                      options: SMapFitOptions(padding: SMapPadding(top: padding.top, bottom: padding.bottom, left: padding.left, right: padding.right),
+                                              maxZoom: SNavMapBinding.overviewMaxZoom, pitch: 0, bearing: 0, duration: seconds))
     }
 
     /// The page's message handler of the tracking changes (`window.webkit.messageHandlers.snavTracking`).

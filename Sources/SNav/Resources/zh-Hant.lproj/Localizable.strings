@@ -13,6 +13,15 @@
 "snav.unmute" = "取消靜音";
 "snav.exit" = "關閉";
 "snav.recenter" = "回到我的位置";
+"snav.recenter_short" = "重新置中";
+"snav.overview" = "全程概覽";
+/* Settings while driving (DESIGN N70). */
+"snav.settings" = "導航設定";
+"snav.voice_guidance" = "語音播報";
+"snav.speedometer_setting" = "車速表";
+"snav.speed_camera_alerts" = "測速提醒";
+"snav.speed_camera_voice_setting" = "測速語音";
+"snav.traffic_on_route_setting" = "我的路線即時路況";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "即將到達%@";
 "snav.arrived_at" = "已到達：%@";

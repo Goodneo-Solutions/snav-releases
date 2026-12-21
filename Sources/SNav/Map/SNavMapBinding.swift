@@ -10,6 +10,9 @@ import Foundation
 /// - following lost and taken back (N53, N54): sMap ends the tracking on a pan and tells it; the binding says so
 ///   (`following`, `onFollowingChange`), `recenter()` follows again, and `recenterAfterS` seconds after the person's
 ///   last camera move it does so by itself;
+/// - the opening view (N65): at `attach` the camera is put at once at the vehicle (`openingCamera`), so the map's
+///   whole-world default is never seen;
+/// - the overview (N67): `overview()` shows the whole route left north up and flat, until `recenter()`;
 /// - live traffic (N62, while `NavController.trafficOnRoute`): the stretches of the route ahead coloured by congestion
 ///   over the route line, an icon per traffic event; a tap on one selects it (`selectedTraffic`) for the view's card.
 ///
@@ -20,13 +23,22 @@ public final class SNavMapBinding {
     public let nav: NavController
 
     /// The tracking camera on the way, and the zoom before a turn (`turnZoomWithinM` metres or closer).
-    public var cruiseZoom = 16.5
+    public var cruiseZoom = SNavMapBinding.defaultCruiseZoom
     public var turnZoom = 18.0
     public var turnZoomWithinM = 200.0
-    public var pitch = 45.0
+    public var pitch = SNavMapBinding.defaultPitch
+    /// The defaults of `cruiseZoom` and `pitch` (the guidance view's opening camera before its binding is made, N65).
+    public nonisolated static let defaultCruiseZoom = 16.5
+    public nonisolated static let defaultPitch = 45.0
     /// Room at the bottom for the app's card (points): the position sits in the middle of what is left. Set before
     /// `attach`; afterwards `setBottomInset`.
     public var bottomInset = 0.0
+    /// Room at the top (points) the overview keeps free for the banner and what stacks under it (N67). Set any time
+    /// (`setTopInset` refits an overview showing).
+    public var topInset = 0.0
+    /// Whether `attach` puts the camera at the vehicle first (N65, default true); false for an app that opens the map
+    /// at a camera of its own.
+    public var opensAtVehicle = true
 
     public static let legLayer = "snav-leg"
     public static let legCasing = "snav-leg-casing"
@@ -98,7 +110,130 @@ public final class SNavMapBinding {
         await surface.setMaxFps(calm ? Self.calmFps : nil)
     }
 
-    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow, traffic }
+    private enum Work { case redraw, progress(NavProgress), pins, inset, alternatives, clear, follow, traffic, overview }
+
+    // MARK: the opening view (N65)
+
+    /// The guidance map's first camera (N65): centre the last fix if any, else the route's first shape point; `zoom`;
+    /// `pitch`; bearing the fix's course when known, else the direction the route leaves its start (the first shape
+    /// point at least `leavingM` from the first), else 0. The centre is moved back along the bearing so the vehicle sits
+    /// in the middle of the room above `bottomInset` (points), as the follow camera's padding puts it. Nil with neither
+    /// fix nor route.
+    public nonisolated static func openingCamera(fix: NavFix?, route: NavRoute?, zoom: Double, pitch: Double, bottomInset: Double = 0) -> SNavCamera? {
+        let shape = route?.legs.first?.shape ?? []
+        guard let at = fix?.at ?? shape.first else { return nil }
+        var bearing = 0.0
+        if let c = fix?.course, c.isFinite, c >= 0 {
+            bearing = c.truncatingRemainder(dividingBy: 360)
+        } else if let b = leavingBearing(shape) {
+            bearing = b
+        }
+        var center = at
+        if bottomInset > 0 {
+            // Metres per point at this zoom (512-point tiles), longer along the ground under the pitch.
+            let mpp = 40_075_016.686 * cos(at.lat * .pi / 180) / (512 * pow(2, zoom))
+            let tilt = cos(min(max(pitch, 0), 80) * .pi / 180)
+            center = offset(at, metres: bottomInset / 2 * mpp / tilt, bearing: bearing + 180)
+        }
+        return SNavCamera(center: center, zoom: zoom, bearing: bearing, pitch: pitch)
+    }
+
+    /// The distance (metres) the leaving direction is read over (N65).
+    public nonisolated static let leavingM = 3.0
+
+    /// The direction (degrees from north) `shape` leaves its first point: towards the first point at least `leavingM`
+    /// from it; nil when there is none.
+    public nonisolated static func leavingBearing(_ shape: [LngLat]) -> Double? {
+        guard let a = shape.first, let b = shape.dropFirst().first(where: { metres(a, $0) >= leavingM }) else { return nil }
+        let p1 = a.lat * .pi / 180, p2 = b.lat * .pi / 180, dl = (b.lng - a.lng) * .pi / 180
+        let y = sin(dl) * cos(p2), x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
+        let d = atan2(y, x) * 180 / .pi
+        return (d + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    nonisolated static func metres(_ a: LngLat, _ b: LngLat) -> Double {
+        let r = 6_371_008.8, p1 = a.lat * .pi / 180, p2 = b.lat * .pi / 180
+        let dp = p2 - p1, dl = (b.lng - a.lng) * .pi / 180
+        let h = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
+        return 2 * r * asin(min(1, sqrt(h)))
+    }
+
+    nonisolated static func offset(_ a: LngLat, metres d: Double, bearing: Double) -> LngLat {
+        let r = 6_371_008.8, t = bearing * .pi / 180, p1 = a.lat * .pi / 180, l1 = a.lng * .pi / 180, k = d / r
+        let p2 = asin(sin(p1) * cos(k) + cos(p1) * sin(k) * cos(t))
+        let l2 = l1 + atan2(sin(t) * sin(k) * cos(p1), cos(k) - sin(p1) * sin(p2))
+        return LngLat(lng: l2 * 180 / .pi, lat: p2 * 180 / .pi)
+    }
+
+    /// The opening camera of this binding now (N65): the controller's last fix and route, `cruiseZoom`, `pitch`,
+    /// `bottomInset`.
+    public var openingCamera: SNavCamera? {
+        Self.openingCamera(fix: nav.lastFix, route: nav.route, zoom: cruiseZoom, pitch: pitch, bottomInset: bottomInset)
+    }
+
+    // MARK: the overview (N67)
+
+    /// The overview's ease (seconds) and the closest it zooms for a short route left.
+    public nonisolated static let overviewSeconds = 0.6
+    public nonisolated static let overviewMaxZoom = 17.0
+
+    /// The route left as the overview shows it (N67): the vehicle (`at`, when known), every shape point still ahead on
+    /// the current leg (after the snapped segment `seg`; nil the whole leg), and every point of the legs after it.
+    public nonisolated static func routeLeft(_ route: NavRoute, leg: Int, seg: Int?, at: LngLat?) -> [LngLat] {
+        guard !route.legs.isEmpty else { return [] }
+        let l = max(0, min(leg, route.legs.count - 1))
+        let shape = route.legs[l].shape
+        var pts: [LngLat] = []
+        if let at { pts.append(at) }
+        let from = seg.map { min(max(0, $0 + 1), shape.count) } ?? 0
+        pts += shape[from...]
+        for later in route.legs.dropFirst(l + 1) { pts += later.shape }
+        return pts
+    }
+
+    /// Whether the map shows the overview now (N67): from `overview()` until it follows again (`recenter()`, the
+    /// tracking set back to `followCourse`) or `detach`.
+    public private(set) var overviewing = false
+    private let overviewSubject = PassthroughSubject<Bool, Never>()
+    /// Every change of `overviewing` (N67).
+    public var onOverviewChange: AnyPublisher<Bool, Never> { overviewSubject.eraseToAnyPublisher() }
+
+    /// Shows the whole route left (N67): from the vehicle through the rest of the current leg and the legs after it,
+    /// fitted between `topInset` and `bottomInset`, north up and flat, easing in 0.6 s; the map stops following (no
+    /// return by itself while it shows: `recenter()` ends it). Called again, it fits again. Nothing before `attach` or
+    /// without a route (free drive).
+    public func overview() {
+        guard attached, let r = nav.route, !r.legs.isEmpty, nav.state != .freeDrive else { return }
+        setOverviewing(true)
+        setFollowing(false)
+        enqueue(.overview)
+    }
+
+    private func setOverviewing(_ on: Bool) {
+        guard on != overviewing else { return }
+        overviewing = on
+        overviewSubject.send(on)
+    }
+
+    /// Changes the room at the top (points) the overview keeps free; an overview showing is fitted again.
+    public func setTopInset(_ points: Double) {
+        let v = max(0, points)
+        guard v != topInset else { return }
+        topInset = v
+        if attached && overviewing { enqueue(.overview) }
+    }
+
+    private func fitOverview() async throws {
+        guard overviewing, let r = nav.route, !r.legs.isEmpty else { return }
+        let p = nav.progress
+        let leg = max(0, min(p?.leg ?? 0, r.legs.count - 1))
+        let snapped = p.flatMap { $0.leg == leg ? $0.snapped : nil }
+        let at = snapped?.point ?? nav.lastFix?.at ?? r.legs[leg].shape.first
+        let pts = Self.routeLeft(r, leg: leg, seg: snapped?.seg, at: at)
+        let pad = 40.0
+        try await surface.showOverview(pts, padding: SNavInsets(top: topInset + pad, bottom: bottomInset + pad, left: pad, right: pad),
+                                       seconds: Self.overviewSeconds)
+    }
 
     // MARK: following (N53, N54)
 
@@ -151,12 +286,15 @@ public final class SNavMapBinding {
     /// Nothing before `attach`.
     public func recenter() {
         guard attached else { return }
+        setOverviewing(false)
         setFollowing(true)
         enqueue(.follow)
     }
 
     private func setFollowing(_ now: Bool) {
-        if now { disarmRecenter() } else { armRecenter() }
+        // Following again ends the overview (N67); while it shows, no return by itself.
+        if now { setOverviewing(false) }
+        if now || overviewing { disarmRecenter() } else { armRecenter() }
         guard now != following else { return }
         following = now
         followingSubject.send(now)
@@ -185,7 +323,7 @@ public final class SNavMapBinding {
             self.setFollowing(mode == "followCourse")
         }, onMove: { [weak self] in
             // Every move of the person's while not following starts the count again (following, the moves are sMap's).
-            guard let self, self.attached, !self.following else { return }
+            guard let self, self.attached, !self.following, !self.overviewing else { return }
             self.armRecenter()
         })
     }
@@ -197,15 +335,26 @@ public final class SNavMapBinding {
 
     /// Starts drawing; call once the map is ready.
     public func attach() async throws {
+        if opensAtVehicle, let c = openingCamera { await surface.jumpTo(c) }
         try await surface.startFollowing(zoom: cruiseZoom, pitch: pitch, bottomInset: bottomInset)
         attached = true
         following = true
         await watchTracking()
-        nav.onRoute.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
+        nav.onRoute.sink { [weak self] _ in
+            guard let self else { return }
+            self.enqueue(.redraw)
+            // A new route (a reroute) while in overview: fitted again (N67).
+            if self.overviewing { self.enqueue(.overview) }
+        }.store(in: &bag)
         nav.onArrive.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
         nav.onAlternatives.sink { [weak self] _ in self?.enqueue(.alternatives) }.store(in: &bag)
-        nav.onState.sink { [weak self] s in if s == .freeDrive { self?.enqueue(.clear) } }.store(in: &bag)
+        nav.onState.sink { [weak self] s in
+            guard s == .freeDrive, let self else { return }
+            self.enqueue(.clear)
+            // No route to show: back to following.
+            if self.overviewing { self.recenter() }
+        }.store(in: &bag)
         nav.$trafficOnRoute.dropFirst().sink { [weak self] _ in self?.enqueue(.traffic) }.store(in: &bag)
         if nav.options.continuous {
             nav.$stopStatuses.combineLatest(nav.$runStops).sink { [weak self] _ in self?.enqueue(.pins) }.store(in: &bag)
@@ -221,6 +370,7 @@ public final class SNavMapBinding {
         queue.removeAll()
         disarmRecenter()
         await surface.watchTracking(nil, onMove: nil)
+        setOverviewing(false)
         setFollowing(true)
         if calmApplied {
             calmApplied = false
@@ -244,6 +394,7 @@ public final class SNavMapBinding {
         guard v != bottomInset else { return }
         bottomInset = v
         if attached { enqueue(.inset) }
+        if attached && overviewing { enqueue(.overview) }
     }
 
     /// Waits until the map calls asked for so far are made (tests).
@@ -258,6 +409,9 @@ public final class SNavMapBinding {
         if case .alternatives = w { queue.removeAll { if case .alternatives = $0 { return true }; return false } }
         if case .follow = w { queue.removeAll { if case .follow = $0 { return true }; return false } }
         if case .traffic = w { queue.removeAll { if case .traffic = $0 { return true }; return false } }
+        if case .overview = w { queue.removeAll { if case .overview = $0 { return true }; return false } }
+        // Following again: an overview still waiting is not shown.
+        if case .follow = w { queue.removeAll { if case .overview = $0 { return true }; return false } }
         queue.append(w)
         guard !working else { return }
         working = true
@@ -272,6 +426,7 @@ public final class SNavMapBinding {
                     case .alternatives: try await self.drawAlternatives()
                     case .clear: await self.clear()
                     case .traffic: try await self.drawTraffic()
+                    case .overview: try await self.fitOverview()
                     case .inset:
                         // While the map does not follow (N53) the room waits for `recenter`, which takes it.
                         guard self.following else { break }

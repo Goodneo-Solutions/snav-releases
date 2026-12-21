@@ -1,4 +1,5 @@
 #if os(iOS)
+import CoreLocation
 import Foundation
 import SMap
 import UIKit
@@ -41,6 +42,19 @@ public final class SNavSMapSurface: SNavMapSurface {
 
     public func follow(zoom: Double, pitch: Double, bottomInset: Double) async throws {
         map.setTracking(.followCourse, options: SMapTrackingOptions(zoom: zoom, pitch: pitch, padding: SMapPadding(top: 0, bottom: bottomInset, left: 0, right: 0)))
+    }
+
+    public func jumpTo(_ camera: SNavCamera) async {
+        map.jumpTo(SMapCameraOptions(center: CLLocationCoordinate2D(latitude: camera.center.lat, longitude: camera.center.lng),
+                                     zoom: camera.zoom, bearing: camera.bearing, pitch: camera.pitch))
+    }
+
+    public func showOverview(_ points: [LngLat], padding: SNavInsets, seconds: Double) async throws {
+        map.setTracking(.none)
+        guard !points.isEmpty else { return }
+        map.fitBounds(.positions(points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }),
+                      options: SMapFitOptions(padding: SMapPadding(top: padding.top, bottom: padding.bottom, left: padding.left, right: padding.right),
+                                              maxZoom: SNavMapBinding.overviewMaxZoom, pitch: 0, bearing: 0, duration: seconds))
     }
 
     private var watching = false

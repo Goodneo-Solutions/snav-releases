@@ -13,6 +13,15 @@
 "snav.unmute" = "Némítás feloldása";
 "snav.exit" = "Bezárás";
 "snav.recenter" = "Vissza a pozíciómhoz";
+"snav.recenter_short" = "Középre";
+"snav.overview" = "Áttekintés";
+/* Settings while driving (DESIGN N70). */
+"snav.settings" = "Navigációs beállítások";
+"snav.voice_guidance" = "Hangos navigáció";
+"snav.speedometer_setting" = "Sebességmérő";
+"snav.speed_camera_alerts" = "Traffipax-figyelmeztetések";
+"snav.speed_camera_voice_setting" = "Traffipax hangjelzés";
+"snav.traffic_on_route_setting" = "Élő forgalom az útvonalamon";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Közeledik: %@";
 "snav.arrived_at" = "Megérkezett: %@";

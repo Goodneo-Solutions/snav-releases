@@ -69,6 +69,8 @@ public final class NavController: ObservableObject {
     /// The last fix's speed, metres a second, or nil when it had none (DESIGN N44: the car screen's list of stops and
     /// its Call button only while parked or slow).
     public private(set) var lastSpeed: Double?
+    /// The last fix given to `update` (the guidance map opens at it, DESIGN N65), nil before the first.
+    public private(set) var lastFix: NavFix?
     private var lastFixWall: TimeInterval = 0
     private var clock: Timer?
     private var motionReader: SNavMotionReader?
@@ -208,6 +210,7 @@ public final class NavController: ObservableObject {
     public func update(_ fix: NavFix) -> NavProgress? {
         guard !disposed else { return nil }
         lastFixTime = fix.time
+        lastFix = fix
         lastSpeed = fix.speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         lastFixWall = ProcessInfo.processInfo.systemUptime
         return handle(core.update(lng: fix.at.lng, lat: fix.at.lat, speed: fix.speed, course: fix.course, accuracy: fix.accuracy, time: fix.time))

@@ -13,6 +13,15 @@
 "snav.unmute" = "Dempen opheffen";
 "snav.exit" = "Sluiten";
 "snav.recenter" = "Terug naar mijn positie";
+"snav.recenter_short" = "Centreren";
+"snav.overview" = "Overzicht";
+/* Settings while driving (DESIGN N70). */
+"snav.settings" = "Navigatie-instellingen";
+"snav.voice_guidance" = "Gesproken instructies";
+"snav.speedometer_setting" = "Snelheidsmeter";
+"snav.speed_camera_alerts" = "Flitspaalmeldingen";
+"snav.speed_camera_voice_setting" = "Gesproken flitspaalmelding";
+"snav.traffic_on_route_setting" = "Live verkeer op mijn route";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "Bijna bij %@";
 "snav.arrived_at" = "Aangekomen: %@";

@@ -24,6 +24,18 @@ public struct SNavTexts {
     public var exit: String
     /// The back-to-the-vehicle button's name (DESIGN N53): "Back to my position".
     public var recenter: String
+    /// The re-center pill's text (DESIGN N66, N68): "Re-center" (`recenter` stays its accessibility label).
+    public var recenterShort: String
+    /// The overview control's name (DESIGN N67, N68): "Overview".
+    public var overview: String
+    /// Settings while driving (DESIGN N70): the gear control's name and the sheet's title ("Navigation settings"), and
+    /// its switches.
+    public var settings: String
+    public var voiceGuidance: String
+    public var speedometerSetting: String
+    public var speedCameraAlerts: String
+    public var speedCameraVoiceSetting: String
+    public var trafficOnRouteSetting: String
     /// Continuous mode (DESIGN N24–N27). "Approaching %@" with the stop's name (`stopName`).
     public var approaching: (String) -> String
     /// "Arrived: %@" with the stop's name.
@@ -99,6 +111,14 @@ public struct SNavTexts {
         unmute = t("snav.unmute")
         exit = t("snav.exit")
         recenter = t("snav.recenter")
+        recenterShort = t("snav.recenter_short")
+        overview = t("snav.overview")
+        settings = t("snav.settings")
+        voiceGuidance = t("snav.voice_guidance")
+        speedometerSetting = t("snav.speedometer_setting")
+        speedCameraAlerts = t("snav.speed_camera_alerts")
+        speedCameraVoiceSetting = t("snav.speed_camera_voice_setting")
+        trafficOnRouteSetting = t("snav.traffic_on_route_setting")
         let appr = t("snav.approaching"), arr = t("snav.arrived_at"), ord = t("snav.orders"), left = t("snav.left_unfinished")
         let sayAppr = t("snav.say_approaching"), sayArr = t("snav.say_arrived")
         approaching = { String(format: appr, $0) }

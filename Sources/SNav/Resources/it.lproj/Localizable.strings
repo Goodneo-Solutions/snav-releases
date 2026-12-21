@@ -13,6 +13,15 @@
 "snav.unmute" = "Attiva audio";
 "snav.exit" = "Chiudi";
 "snav.recenter" = "Torna alla mia posizione";
+"snav.recenter_short" = "Ricentra";
+"snav.overview" = "Panoramica";
+/* Settings while driving (DESIGN N70). */
+"snav.settings" = "Impostazioni di navigazione";
+"snav.voice_guidance" = "Indicazioni vocali";
+"snav.speedometer_setting" = "Tachimetro";
+"snav.speed_camera_alerts" = "Avvisi autovelox";
+"snav.speed_camera_voice_setting" = "Avviso vocale autovelox";
+"snav.traffic_on_route_setting" = "Traffico in tempo reale sul mio percorso";
 /* Continuous mode (DESIGN N24–N27): approach, arrival and left-unfinished; say_* are spoken. */
 "snav.approaching" = "In arrivo a %@";
 "snav.arrived_at" = "Arrivato: %@";
