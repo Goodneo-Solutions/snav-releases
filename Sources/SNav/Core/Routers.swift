@@ -2,6 +2,22 @@ import Foundation
 
 /// Fetches the routes the core asks for (DESIGN N11, N16): only HTTP, no navigation logic. Returns the body of an
 /// HTTP 200 answer; throws `NavRouteError` otherwise.
+/// A router that wraps another (e.g. a reporting layer of a bridge): the SDK looks through it to the Superroute driver
+/// router for the track's rules (N91) and its route id.
+public protocol NavRouterWrapping: AnyObject {
+    var wrappedRouter: NavRouter? { get }
+}
+
+/// `router` through every `NavRouterWrapping`; itself when it wraps none.
+public func navUnwrappedRouter(_ router: NavRouter) -> NavRouter {
+    var r = router
+    for _ in 0..<8 {
+        guard let w = r as? NavRouterWrapping, let inner = w.wrappedRouter else { return r }
+        r = inner
+    }
+    return r
+}
+
 public protocol NavRouter: AnyObject {
     func fetch(_ need: NeedRoute) async throws -> Data
     /// Free drive (DESIGN N41): posts a `need_match` body to the free-drive endpoint; the body of an HTTP 200
@@ -109,6 +125,8 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     private let token: () async throws -> String
     private let session: URLSession
     private let timeout: TimeInterval
+    /// The app's identity on every call (`X-SMap-App: apple:<bundle id>`, `SNavAppIdentity`), read from the system.
+    var appHeaders: [String: String] = SNavAppIdentity.current
 
     /// `apiBase` such as `https://api.superroute.ca/api`; `token` gives the driver's token for each request.
     public init(apiBase: URL, routeId: Int64, session: URLSession = .shared, timeout: TimeInterval = 40, token: @escaping () async throws -> String) {
@@ -117,8 +135,15 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
 
     public var url: URL { NavHTTP.url(apiBase, "v1/driver/routes/\(routeId)/navigation") }
 
+    /// The driver's token and the app's identity.
+    private func headers() async throws -> [String: String] {
+        var h = appHeaders
+        h["Authorization"] = "Bearer \(try await token())"
+        return h
+    }
+
     public func fetch(_ need: NeedRoute) async throws -> Data {
-        try await NavHTTP.post(url, body: need.superrouteBody, headers: ["Authorization": "Bearer \(try await token())"], session: session, timeout: timeout)
+        try await NavHTTP.post(url, body: need.superrouteBody, headers: try await headers(), session: session, timeout: timeout)
     }
 
     /// Free drive (DESIGN N41): `POST {apiBase}/v1/driver/navigation/free-drive` unless the app sets another.
@@ -128,12 +153,12 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     public lazy var probesURL: URL = NavHTTP.url(apiBase, "v1/driver/navigation/probes")
 
     public func fetchMatch(_ need: NeedMatch) async throws -> Data {
-        try await NavHTTP.post(freeDriveURL, body: need.body, headers: ["Authorization": "Bearer \(try await token())"], session: session, timeout: timeout)
+        try await NavHTTP.post(freeDriveURL, body: need.body, headers: try await headers(), session: session, timeout: timeout)
     }
 
     public func sendProbes(_ samples: [ProbeSample]) async throws -> Bool? {
         guard !samples.isEmpty else { return nil }
-        let data = try await NavHTTP.post(probesURL, body: NavHTTP.probeBody(samples), headers: ["Authorization": "Bearer \(try await token())"],
+        let data = try await NavHTTP.post(probesURL, body: NavHTTP.probeBody(samples), headers: try await headers(),
                                           session: session, timeout: timeout)
         return NavHTTP.probesSwitch(data)
     }
@@ -145,7 +170,7 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     /// False on HTTP 404 or an answer `progress: false`, nil otherwise; a failure is no answer, never thrown.
     public func sendProgress(_ body: JSONValue) async throws -> Bool? {
         do {
-            let data = try await NavHTTP.post(progressURL, body: body, headers: ["Authorization": "Bearer \(try await token())"],
+            let data = try await NavHTTP.post(progressURL, body: body, headers: try await headers(),
                                               session: session, timeout: timeout)
             return (try? JSONDecoder().decode(JSONValue.self, from: data))?["progress"]?.boolValue == false ? false : nil
         } catch let e as NavRouteError {
@@ -162,7 +187,7 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
-            req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+            for (k, v) in try await headers() { req.setValue(v, forHTTPHeaderField: k) }
             req.httpBody = try body.jsonData()
             let (data, response) = try await session.data(for: req)
             return NavProgressAnswer(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)

@@ -1,12 +1,12 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// sNav for iOS and macOS, release 0.2.25. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
+// sNav for iOS and macOS, release 0.2.26. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
 // by hand. SNav: the navigation controller, the routers, the map binding over the sMap SDK, the voice (over sTTS,
 // the STTS package of stts-releases) and the guidance view, over SNavCore (the Rust core, snav_core.xcframework).
 // Documentation:
 // https://open.superroute.ca/developer/snav
-let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.2.25"
+let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.2.26"
 
 let package = Package(
     name: "SNav",
@@ -14,6 +14,9 @@ let package = Package(
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [
         .library(name: "SNav", targets: ["SNav"]),
+        // The lock screen's Live Activity (0.2.26, DESIGN N93): its attributes and the ready widget, alone, for the app's
+        // Widget Extension (which imports only this; SNav re-exports it).
+        .library(name: "SNavLiveActivity", targets: ["SNavLiveActivity"]),
     ],
     dependencies: [
         .package(url: "https://github.com/Goodneo-Solutions/smap-sdk-releases", exact: "1.6.58"),
@@ -24,12 +27,14 @@ let package = Package(
         .binaryTarget(
             name: "SNavCore",
             url: "\(release)/snav_core.xcframework.zip",
-            checksum: "511cd448297abaf1b5db7d1b35e95e465d8e10ebfb06fce0943e6a68421fcf1b"
+            checksum: "48e248aca6bff381d777fad58697b3619b3ad46f85048de95f9f938a82910501"
         ),
+        .target(name: "SNavLiveActivity", path: "Sources/SNavLiveActivity"),
         .target(
             name: "SNav",
             dependencies: [
                 "SNavCore",
+                "SNavLiveActivity",
                 .product(name: "SMap", package: "smap-sdk-releases", condition: .when(platforms: [.iOS])),
                 .product(name: "SMapMac", package: "smap-sdk-releases", condition: .when(platforms: [.macOS])),
                 .product(name: "STTS", package: "stts-releases"),

@@ -82,6 +82,9 @@ final class SNavNative {
     /// Live traffic on the route on or off (N61): on while guiding asks for a new route.
     func setTrafficOnRoute(_ on: Bool) -> Data { SNavNative.take(snav_set_traffic_on_route(h, on)) }
 
+    /// The answer to a `track_upload` event (N90): its HTTP status, 0 when none came.
+    func trackAnswer(_ status: Int) -> Data { SNavNative.take(snav_track_answer(h, UInt16(clamping: max(0, status)))) }
+
     func acceptFaster() -> Data { SNavNative.take(snav_accept_faster(h)) }
 
     func stop() -> Data { SNavNative.take(snav_stop(h)) }

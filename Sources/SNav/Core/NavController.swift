@@ -52,6 +52,9 @@ public final class NavController: ObservableObject {
     /// Live traffic on the route (DESIGN N61): `NavOptions.trafficOnRoute` at first, then as `setTrafficOnRoute` sets it.
     /// Off, the map draws no congestion or traffic icons and no traffic line is spoken.
     @Published public private(set) var trafficOnRoute = true
+    /// The lock screen's next stop (DESIGN N93; `NavOptions.lockScreen`): the last state while guiding, nil once the
+    /// run ended.
+    @Published public private(set) var lockScreenState: NavLockScreenState?
 
     /// The core's clock (N33, N34): while guiding or in free drive the controller calls `tick` once a second on the
     /// fixes' clock (the last fix's time plus the time since it came). Off: the app calls `tick` itself.
@@ -80,6 +83,12 @@ public final class NavController: ObservableObject {
     // Counts the starts, so a late "takes none" answer of an earlier run never stops the reports of this one.
     private var run = 0
     private var reporting: [UUID: Task<Void, Never>] = [:]
+    private var tracking: [UUID: Task<Void, Never>] = [:]
+    private var language = "en-US"
+    private var lockTexts: SNavTexts?
+    private var liveActivity: AnyObject?
+    /// The warnings logged (tests); never the track's headers.
+    private(set) var warnings: [String] = []
     private var journalWriter: SNavJournalWriter?
     private var journalTimer: Task<Void, Never>?
     private var endedJournalError: Error?
@@ -95,17 +104,21 @@ public final class NavController: ObservableObject {
         self.router = router
         self.options = options
         // sNav Connect (N71): the reports carry `connect`, `language` and `acks` only when the router reads the answers.
-        var json = try JSONEncoder().encode(options)
-        if router is NavConnectSink, var o = try JSONSerialization.jsonObject(with: json) as? [String: Any] {
-            o["connect"] = true
-            json = try JSONSerialization.data(withJSONObject: o)
-        }
+        let json = try options.coreJSON(connect: router is NavConnectSink)
         guard let core = SNavNative(options: json) else {
             throw NavRouteError("sNav: the options cannot be read")
         }
         self.core = core
         self.speedCameras = options.speedCameras
         self.trafficOnRoute = options.trafficOnRoute
+        if options.trackUpload.enabled, options.trackUpload.target == nil, !(navUnwrappedRouter(router) is SuperrouteDriverRouter) {
+            warn("trackUpload without url uploads only on a Superroute driver route; nothing will be sent")
+        }
+    }
+
+    private func warn(_ text: String) {
+        warnings.append(text)
+        SNavLog.logger.warning("sNav: \(text, privacy: .public)")
     }
 
     // MARK: events
@@ -168,6 +181,9 @@ public final class NavController: ObservableObject {
     /// Every route request that failed (the first route, a reroute, a traffic check), with its cause: `lastRouteError`
     /// as it is set. Before the state it leads to (`failed` for the first route) and before `onConnection`.
     public var onRouteError: AnyPublisher<NavRouteError, Never> { routeErrorSubject.eraseToAnyPublisher() }
+    /// The lock screen's next stop (DESIGN N93; only with `NavOptions.lockScreen` on): its state while guiding — at
+    /// most every `everyMs` unless the stop, the maneuver or the stops left changed — and nil once the run ended.
+    public var onLockScreen: AnyPublisher<NavLockScreenState?, Never> { pick { if case .lockScreen(let s) = $0 { return .some(s) }; return nil } }
     /// The route requests the core asked for (the router answers them; for logs and tests).
     public var onNeedRoute: AnyPublisher<NeedRoute, Never> { pick { if case .needRoute(let n) = $0 { return n }; return nil } }
 
@@ -210,6 +226,8 @@ public final class NavController: ObservableObject {
         let body = try JSONEncoder().encode(params)
         self.units = units
         self.avoid = avoid
+        if language != self.language { lockTexts = nil }
+        self.language = language
         probesAccepted = true
         run += 1
         runStops = []
@@ -238,6 +256,8 @@ public final class NavController: ObservableObject {
                                extra: [String: JSONValue] = [:]) {
         guard !disposed, let body = try? JSONEncoder().encode(FreeDriveParams(costing: costing, language: language, units: units, extra: extra)) else { return }
         self.units = units
+        if language != self.language { lockTexts = nil }
+        self.language = language
         probesAccepted = true
         finishStart(NavRouteError("sNav: free drive replaced the start"))
         route = nil
@@ -382,7 +402,16 @@ public final class NavController: ObservableObject {
 
     /// Waits until no route request is in flight and no progress report is being posted (replays and tests).
     public func settle() async {
-        while let t = inflight.values.first ?? reporting.values.first { await t.value }
+        while let t = inflight.values.first ?? reporting.values.first ?? tracking.values.first { await t.value }
+    }
+
+    /// The label of the lock screen's stop: `NavLockScreen.stopLabel`'s, else "Stop 4" / the run's end in the run's
+    /// language.
+    public func lockScreenLabel(_ state: NavLockScreenState) -> String {
+        if let f = options.lockScreen.stopLabel, let s = f(state.stopId, state) { return s }
+        let texts = lockTexts ?? SNavTexts(language: language)
+        lockTexts = texts
+        return state.defaultLabel(texts)
     }
 
     // MARK: the journal (DESIGN N45)
@@ -447,6 +476,9 @@ public final class NavController: ObservableObject {
         disposed = true
         for t in reporting.values { t.cancel() }
         reporting.removeAll()
+        for t in tracking.values { t.cancel() }
+        tracking.removeAll()
+        showLiveActivity(nil)
         calmSubject.send(completion: .finished)
         routeErrorSubject.send(completion: .finished)
         updateClock()
@@ -526,6 +558,11 @@ public final class NavController: ObservableObject {
                 send(samples)
             case .report(let body):
                 sendReport(body)
+            case .trackUpload(let url, let body):
+                postTrack(url, body)
+            case .lockScreen(let s):
+                lockScreenState = s
+                showLiveActivity(s)
             case .announcement, .connect, .returnToRoute, .speedCameraAhead, .speedCameraPassed, .trafficAhead, .restrictionAhead,
                  .routeRestricted, .unknown:
                 break
@@ -568,6 +605,36 @@ public final class NavController: ObservableObject {
             self.reporting[key] = nil
             if wanted == .some(false), !self.disposed, of == self.run { self.handle(self.core.reportsOff()) }
         }
+    }
+
+    /// The navigation track to the app's URL (N90), off the main thread; its status back to the core (0: no answer).
+    /// The core gives one at a time.
+    private func postTrack(_ url: String, _ body: JSONValue) {
+        let upload = options.trackUpload
+        let payload = NavTrackPost.withRouteId(body, router: router)
+        let key = UUID()
+        tracking[key] = Task { [weak self] in
+            let status = await Task.detached { await NavTrackPost.post(url, body: payload, upload: upload) }.value
+            guard let self else { return }
+            self.tracking[key] = nil
+            if !self.disposed, !Task.isCancelled { self.handle(self.core.trackAnswer(status)) }
+        }
+    }
+
+    /// The Live Activity (N93, iOS 16.2+) while `NavLockScreen.liveActivity` is on.
+    private func showLiveActivity(_ state: NavLockScreenState?) {
+        #if canImport(ActivityKit) && os(iOS)
+        guard options.lockScreen.enabled, options.lockScreen.liveActivity, #available(iOS 16.2, *) else { return }
+        let manager: SNavLiveActivityManager
+        if let m = liveActivity as? SNavLiveActivityManager {
+            manager = m
+        } else {
+            guard state != nil else { return }
+            manager = SNavLiveActivityManager()
+            liveActivity = manager
+        }
+        manager.show(state.map { $0.liveActivityContent(label: lockScreenLabel($0), miles: units == "miles") })
+        #endif
     }
 
     /// Adds stops not yet known to `runStops`, in order.

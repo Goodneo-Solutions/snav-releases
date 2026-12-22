@@ -636,8 +636,25 @@ public struct NavOptions: Encodable, Equatable, Sendable {
     /// traffic lines spoken, `trafficAhead` in the progress — when the server gives it (`NavRoute.driverTraffic`).
     /// `NavController.setTrafficOnRoute(_:)` changes it while guiding (`SNavView.trafficOnRoute` does so).
     public var trafficOnRoute = true
+    /// The navigation track (DESIGN N89–N92): off by default (`NavTrackUpload`).
+    public var trackUpload = NavTrackUpload()
+    /// The lock screen's next stop (DESIGN N93): off by default (`NavLockScreen`).
+    public var lockScreen = NavLockScreen()
 
     public init() {}
+
+    /// The options as the core reads them: `track_upload`, `track_url`, `lock_screen` and `lock_screen_every_ms` added
+    /// (the track's headers stay here), and `connect` when the router reads the answers (N71).
+    func coreJSON(connect: Bool) throws -> Data {
+        let json = try JSONEncoder().encode(self)
+        guard var o = try JSONSerialization.jsonObject(with: json) as? [String: Any] else { return json }
+        o["track_upload"] = trackUpload.enabled
+        o["track_url"] = trackUpload.target ?? NSNull()
+        o["lock_screen"] = lockScreen.enabled
+        o["lock_screen_every_ms"] = lockScreen.everyMs
+        if connect { o["connect"] = true }
+        return try JSONSerialization.data(withJSONObject: o)
+    }
 
     enum CodingKeys: String, CodingKey {
         case offRouteM = "off_route_m", offRouteFixes = "off_route_fixes", offRouteMs = "off_route_ms"
@@ -702,6 +719,10 @@ public enum NavEvent: Equatable, Sendable {
     /// The route taken uses a road the vehicle may not take (DESIGN N88): at the start, and on a reroute whose route
     /// newly has one; `stretches` how many.
     case routeRestricted(stretches: Int)
+    /// The navigation track to the app's URL (DESIGN N90): the controller posts `body` to `url` itself.
+    case trackUpload(url: String, body: JSONValue)
+    /// The lock screen's next stop (DESIGN N93; `NavOptions.lockScreen`); nil: remove it (the run ended).
+    case lockScreen(NavLockScreenState?)
     /// A type this version does not know (a newer core); ignored.
     case unknown(String)
 }
@@ -734,7 +755,7 @@ extension NavEvent: Decodable {
         case superrouteBody = "superroute_body", openBody = "open_body", spathBody = "spath_body"
         case savesS = "saves_s", taken, timeS = "time_s", lengthM = "length_m", distanceM = "distance_m"
         case limitKph = "limit_kph", speedKph = "speed_kph", online, bearingDeg = "bearing_deg", routes, body, samples, kind
-        case title, delayS = "delay_s", thresholdM = "threshold_m", command, stretches
+        case title, delayS = "delay_s", thresholdM = "threshold_m", command, stretches, url
     }
 
     public init(from decoder: Decoder) throws {
@@ -787,6 +808,9 @@ extension NavEvent: Decodable {
             self = .restrictionAhead(NavRestrictionAlert(restriction: try NavRestrictionAhead(from: decoder),
                                                          thresholdM: (try? c.decode(Double.self, forKey: .thresholdM)) ?? 0))
         case "route_restricted": self = .routeRestricted(stretches: (try? c.decode(Int.self, forKey: .stretches)) ?? 1)
+        case "track_upload":
+            self = .trackUpload(url: (try? c.decode(String.self, forKey: .url)) ?? "", body: (try? c.decode(JSONValue.self, forKey: .body)) ?? .object([:]))
+        case "lock_screen": self = .lockScreen((try? c.decodeIfPresent(NavLockScreenState.self, forKey: .state)) ?? nil)
         default: self = .unknown(type)
         }
     }
