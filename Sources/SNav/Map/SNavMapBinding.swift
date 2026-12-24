@@ -300,6 +300,7 @@ public final class SNavMapBinding {
         // Following again ends the overview (N67); while it shows, no return by itself.
         if now { setOverviewing(false) }
         // The driver moved the map, or the overview: no junction view (N81); `recenter` sets the camera again.
+        if !now { endHouses(restore: false) }
         if !now && junctionZoom != nil { endJunction(restore: false) }
         if now || overviewing { disarmRecenter() } else { armRecenter() }
         guard now != following else { return }
@@ -353,6 +354,22 @@ public final class SNavMapBinding {
     public var junctionPitch = 50.0
     /// The height of the map view (points), for the junction view's fit; 0 unknown (a phone's is assumed).
     public var viewHeight = 0.0
+
+    /// Loaded street labels on the final approach. Supported on the iOS map, including CarPlay.
+    public var houseNumbers = false { didSet { if !houseNumbers { endHouses() } } }
+    public var houseNumberFor: ((NavStop) -> String?)?
+    private var houseZoom: Double?
+    private var houseTarget: (String, LngLat, String?)?
+
+    private func endHouses(restore: Bool = true) {
+        guard houseZoom != nil else { return }
+        houseZoom = nil
+        houseTarget = nil
+        #if os(iOS)
+        (surface as? SNavSMapSurface)?.clearHouses()
+        #endif
+        if restore && attached && following && !overviewing { enqueue(.junctionEnd) }
+    }
     /// Whether the junction view shows now (N81).
     public private(set) var junctionShowing = false
     private let junctionSubject = PassthroughSubject<Bool, Never>()
@@ -382,14 +399,16 @@ public final class SNavMapBinding {
         await watchTracking()
         nav.onRoute.sink { [weak self] _ in
             guard let self else { return }
+            self.endHouses()
             self.enqueue(.redraw)
             // A new route (a reroute) while in overview: fitted again (N67).
             if self.overviewing { self.enqueue(.overview) }
         }.store(in: &bag)
-        nav.onArrive.sink { [weak self] _ in self?.enqueue(.redraw) }.store(in: &bag)
+        nav.onArrive.sink { [weak self] _ in self?.endHouses(); self?.enqueue(.redraw) }.store(in: &bag)
         nav.onProgress.sink { [weak self] p in self?.enqueue(.progress(p)) }.store(in: &bag)
         nav.onAlternatives.sink { [weak self] _ in self?.enqueue(.alternatives) }.store(in: &bag)
         nav.onState.sink { [weak self] s in
+            if s != .guiding { self?.endHouses() }
             guard s == .freeDrive, let self else { return }
             self.enqueue(.clear)
             // No route to show: back to following.
@@ -406,6 +425,7 @@ public final class SNavMapBinding {
     /// Stops drawing and takes the layers away.
     public func detach() async {
         attached = false
+        endHouses(restore: false)
         bag.removeAll()
         queue.removeAll()
         disarmRecenter()
@@ -473,11 +493,11 @@ public final class SNavMapBinding {
                     case .inset:
                         // While the map does not follow (N53) the room waits for `recenter`, which takes it.
                         guard self.following else { break }
-                        try await self.surface.startFollowing(zoom: self.junctionZoom ?? (self.close == true ? self.turnZoom : self.cruiseZoom),
-                                                              pitch: self.junctionZoom != nil ? self.junctionPitch : self.pitch,
+                        try await self.surface.startFollowing(zoom: self.houseZoom ?? self.junctionZoom ?? (self.close == true ? self.turnZoom : self.cruiseZoom),
+                                                              pitch: self.houseZoom != nil ? 0 : (self.junctionZoom != nil ? self.junctionPitch : self.pitch),
                                                               bottomInset: self.bottomInset)
                     case .junctionEnd:
-                        guard self.following, self.junctionZoom == nil else { break }
+                        guard self.following, self.junctionZoom == nil, self.houseZoom == nil else { break }
                         await self.surface.setTrackingCamera(zoom: self.close == true ? self.turnZoom : self.cruiseZoom, pitch: self.pitch,
                                                              seconds: 0.8)
                     case .follow:
@@ -643,6 +663,7 @@ public final class SNavMapBinding {
            let z = SNavMapPlan.junctionZoom(r, p, viewHeight: viewHeight, topInset: topInset, bottomInset: bottomInset,
                                             pitch: junctionPitch, maxZoom: turnZoom) {
             close = isClose
+            endHouses(restore: false)
             setJunctionShowing(true)
             if junctionZoom.map({ abs($0 - z) >= 0.25 }) ?? true {
                 junctionZoom = z
@@ -657,6 +678,28 @@ public final class SNavMapBinding {
             await surface.setTrackingCamera(zoom: isClose ? turnZoom : cruiseZoom, pitch: pitch, seconds: 0.8)
             return
         }
+        #if os(iOS)
+        if houseNumbers, attached, following, !overviewing, nav.state == .guiding, next?.isDestination == true,
+           p.legLeftM <= 150, !p.estimated, p.returnToRoute == nil, let map = surface as? SNavSMapSurface,
+           let stop = nav.stopsLeft.first, !stop.isEnd {
+            close = isClose
+            let height = viewHeight > 0 ? viewHeight : Double(map.map.bounds.height)
+            let room = height > 0 ? max(80, (height - bottomInset) * 0.36) : 260
+            let z = SNavHouseNumbers.zoom(p.legLeftM, lat: s.point.lat, room: room)
+            let target = (stop.id, stop.at, SNavHouseNumbers.number(stop, resolve: houseNumberFor))
+            if houseTarget.map({ $0 != target }) ?? true {
+                if houseTarget != nil { map.clearHouses() }
+                houseTarget = target
+                map.showHouses(stop, number: target.2)
+            }
+            if houseZoom != z {
+                houseZoom = z
+                await surface.setTrackingCamera(zoom: z, pitch: 0, seconds: 0.7)
+            }
+            return
+        }
+        if houseZoom != nil { close = isClose; endHouses(); return }
+        #endif
         if isClose != close {
             close = isClose
             await surface.setTrackingZoom(isClose ? turnZoom : cruiseZoom, seconds: 0.8)

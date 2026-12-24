@@ -69,7 +69,8 @@ public final class SNavCarPlay: NSObject {
     private var miles: Bool { nav.units == "miles" }
 
     public init(nav: NavController, interfaceController: CPInterfaceController, window: CPWindow, mapOptions: SMapOptions,
-                texts: SNavTexts = SNavTexts(), display: SNavCarDisplaySettings = .shared) {
+                texts: SNavTexts = SNavTexts(), display: SNavCarDisplaySettings = .shared,
+                houseNumbers: Bool = false, houseNumberFor: ((NavStop) -> String?)? = nil) {
         self.nav = nav
         self.interfaceController = interfaceController
         self.window = window
@@ -79,6 +80,8 @@ public final class SNavCarPlay: NSObject {
         mapTemplate = CPMapTemplate()
         mapController = SNavCarPlayMapController(nav: nav, mapOptions: mapOptions, texts: texts)
         super.init()
+        mapController.houseNumberFor = houseNumberFor
+        mapController.houseNumbers = houseNumbers
         mapTemplate.mapDelegate = self
         mapTemplate.automaticallyHidesNavigationBar = true
     }
@@ -588,6 +591,8 @@ public final class SNavCarPlayMapController: UIViewController {
     public let mapOptions: SMapOptions
     public let texts: SNavTexts
     public private(set) var map: SMapView?
+    public var houseNumbers = false { didSet { binding?.houseNumbers = houseNumbers } }
+    public var houseNumberFor: ((NavStop) -> String?)? { didSet { binding?.houseNumberFor = houseNumberFor } }
     private var binding: SNavMapBinding?
     private var overlay: UIHostingController<SNavCarPlayOverlay>?
 
@@ -624,6 +629,8 @@ public final class SNavCarPlayMapController: UIViewController {
             guard let self, self.binding == nil else { return }
             let b = SNavMapBinding(map: map, nav: nav)
             b.texts = self.texts
+            b.houseNumberFor = self.houseNumberFor
+            b.houseNumbers = self.houseNumbers
             self.binding = b
             Task { try? await b.attach() }
         }
