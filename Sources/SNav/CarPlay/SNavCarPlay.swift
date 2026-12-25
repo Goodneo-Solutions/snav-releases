@@ -35,6 +35,10 @@ public final class SNavCarPlay: NSObject {
     /// Continuous mode: ask Done / Skip on arrival, Go back / Skip when the driver leaves a stop unfinished (N38).
     public var askOnArrival = true
     public var askOnLeftUnfinished = true
+    /// The current stop's line (N44: number, title, address, items, as the driver turned them on) kept on the map at the
+    /// bottom trailing corner while guiding, at level 2 and 3. Off by default: CarPlay itself shows the destination's
+    /// name only on some screens.
+    public var stopOnMap = false { didSet { showStopOnMap() } }
     /// Offer the alternatives in a trip preview before the navigation session starts (N35). Guidance already follows
     /// the route held meanwhile; the preview closes when they can no longer be chosen.
     public var previewAlternatives = true
@@ -143,10 +147,12 @@ public final class SNavCarPlay: NSObject {
         case .rerouting:
             session?.pauseTrip(for: .rerouting, description: texts.rerouting)
         case .arrived:
+            showStopOnMap()
             session?.finishTrip()
             session = nil
             trip = nil
         case .idle, .failed, .freeDrive:
+            showStopOnMap()
             mapTemplate.hideTripPreviews()
             choices = nil
             session?.cancelTrip()
@@ -374,8 +380,16 @@ public final class SNavCarPlay: NSObject {
         return true
     }
 
+    /// The line on the map (`stopOnMap`): the current stop's while guiding, else none.
+    private func showStopOnMap() {
+        let guiding = nav.state == .guiding || nav.state == .rerouting
+        let line = stopOnMap && guiding ? nav.stopsLeft.first.flatMap { stopLine($0) } : nil
+        if mapController.stop.line != line { mapController.stop.line = line }
+    }
+
     /// The next stop or what is shown of it changed: the trip's names follow.
     private func updateLine(_ trip: CPTrip) {
+        showStopOnMap()
         guard let stop = nav.stopsLeft.first else { return }
         let names = destinationNames(stop)
         guard names != namesShown else { return }
@@ -388,7 +402,7 @@ public final class SNavCarPlay: NSObject {
     }
 
     private func displayChanged() {
-        if let t = trip { updateLine(t) }
+        if let t = trip { updateLine(t) } else { showStopOnMap() }
         let d = display.display
         if !d.showsStop, let c = card { closeCard(c.template) }
         if !d.showsList, let l = stopList { stopList = nil; pop(l) }
@@ -627,6 +641,7 @@ public final class SNavCarPlayMapController: UIViewController {
     public var houseNumberFor: ((NavStop) -> String?)? { didSet { binding?.houseNumberFor = houseNumberFor } }
     private var binding: SNavMapBinding?
     private var overlay: UIHostingController<SNavCarPlayOverlay>?
+    let stop = SNavCarPlayStop()
 
     init(nav: NavController, mapOptions: SMapOptions, texts: SNavTexts) {
         self.nav = nav
@@ -644,15 +659,18 @@ public final class SNavCarPlayMapController: UIViewController {
         m.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(m)
         map = m
-        let o = UIHostingController(rootView: SNavCarPlayOverlay(nav: nav, texts: texts))
+        let o = UIHostingController(rootView: SNavCarPlayOverlay(nav: nav, stop: stop, texts: texts))
         o.view.backgroundColor = .clear
         o.view.isUserInteractionEnabled = false
         o.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(o)
         view.addSubview(o.view)
         NSLayoutConstraint.activate([
-            o.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
-            o.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            // The whole safe area: a hosting view made while there is nothing to show keeps no size of its own.
+            o.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            o.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            o.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            o.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
         o.didMove(toParent: self)
         overlay = o
@@ -674,9 +692,16 @@ public final class SNavCarPlayMapController: UIViewController {
     }
 }
 
-/// The speed limit badge and, in free drive, the road's name, drawn over the car's map.
+/// The current stop's line on the car's map (`SNavCarPlay.stopOnMap`).
+@MainActor
+final class SNavCarPlayStop: ObservableObject {
+    @Published var line: String?
+}
+
+/// The speed limit badge, the current stop's line and, in free drive, the road's name, drawn over the car's map.
 struct SNavCarPlayOverlay: View {
     @ObservedObject var nav: NavController
+    @ObservedObject var stop: SNavCarPlayStop
     let texts: SNavTexts
 
     var body: some View {
@@ -694,7 +719,18 @@ struct SNavCarPlayOverlay: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)))
             }
             if let limit = g.speedLimit { SNavSpeedBadge(limit: limit, texts: texts).scaleEffect(0.8) }
+            if let line = stop.line, !g.freeDrive {
+                Text(line).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0x1E / 255, green: 0x3A / 255, blue: 0x8A / 255)))
+                    .frame(maxWidth: 260, alignment: .trailing)
+            }
         }
+        .padding(.trailing, 8)
+        // Above the map's logo.
+        .padding(.bottom, 34)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 }
 
