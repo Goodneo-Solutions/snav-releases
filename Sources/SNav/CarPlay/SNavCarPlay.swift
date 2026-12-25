@@ -63,7 +63,8 @@ public final class SNavCarPlay: NSObject {
     private var stopList: CPListTemplate?
     private var listShown = false
     private var parked = false
-    private var lineShown: String?
+    /// The destination's names the trip carries.
+    private var namesShown: [String] = []
     private enum Presented { case arrival([String]), left(String) }
 
     private var miles: Bool { nav.units == "miles" }
@@ -78,12 +79,24 @@ public final class SNavCarPlay: NSObject {
         self.texts = texts
         self.display = display
         mapTemplate = CPMapTemplate()
-        mapController = SNavCarPlayMapController(nav: nav, mapOptions: mapOptions, texts: texts)
+        mapController = SNavCarPlayMapController(nav: nav, mapOptions: Self.carOptions(mapOptions), texts: texts)
         super.init()
         mapController.houseNumberFor = houseNumberFor
         mapController.houseNumbers = houseNumbers
         mapTemplate.mapDelegate = self
         mapTemplate.automaticallyHidesNavigationBar = true
+    }
+
+    /// The app's map options for the car: without the map's own buttons and cards. CarPlay gives an app's window no
+    /// touches, so they could not be used there.
+    static func carOptions(_ options: SMapOptions) -> SMapOptions {
+        var o = options
+        o.tools.control = nil
+        o.roadAttributes?.control = false
+        o.roadAttributes?.info = false
+        o.traffic?.control = false
+        o.traffic?.info = false
+        return o
     }
 
     /// Puts the map into the CarPlay window and the map template on the car screen, and follows the controller.
@@ -218,7 +231,7 @@ public final class SNavCarPlay: NSObject {
         let to = stop?.at ?? nav.route?.legs.first?.shape.last ?? from
         let origin = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: from.lat, longitude: from.lng)))
         let destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: to.lat, longitude: to.lng)))
-        destination.name = stop.map { s in stopLine(s) ?? texts.stopName(s) }
+        let names = stop.map { destinationNames($0) } ?? []
         var routeChoices: [CPRouteChoice] = []
         if let c {
             for (k, ch) in c.choices.enumerated() {
@@ -236,9 +249,8 @@ public final class SNavCarPlay: NSObject {
             let summary = "\(texts.duration(leg.timeS)) · \(texts.distance(leg.lengthM, miles: miles))"
             routeChoices = [CPRouteChoice(summaryVariants: [summary], additionalInformationVariants: [], selectionSummaryVariants: [summary])]
         }
-        let trip = CPTrip(origin: origin, destination: destination, routeChoices: routeChoices)
-        if let s = stop, let line = stopLine(s) { setLine(trip, line) }
-        return trip
+        namesShown = names
+        return Self.trip(from: origin, to: destination, names: names, routeChoices: routeChoices)
     }
 
     private func makeManeuver(_ m: SNavCarPlayManeuver) -> CPManeuver {
@@ -339,24 +351,44 @@ public final class SNavCarPlay: NSObject {
         SNavCarInfoPlan.line(SNavCarInfoPlan.info(stop, stopInfo), display.display, stopLabel: stopLabel)
     }
 
-    private func setLine(_ trip: CPTrip, _ line: String) {
-        if #available(iOS 17.4, *) {
-            let short = SNavCarInfoPlan.cut(line, 30)
-            trip.destinationNameVariants = short == line ? [line] : [line, short]
-        }
+    /// The destination's names on the car screen: the stop's line with its short form, or the stop's name.
+    private func destinationNames(_ stop: NavStop) -> [String] {
+        guard let line = stopLine(stop) else { return [texts.stopName(stop)] }
+        let short = SNavCarInfoPlan.cut(line, 30)
+        return short == line ? [line] : [line, short]
     }
 
+    /// A trip whose destination has `names`. From iOS 26.4 a trip's names are its waypoint's, given when it is made:
+    /// setting `destinationNameVariants` there ends the app with an exception (seen on iOS 27.3).
+    static func trip(from origin: MKMapItem, to destination: MKMapItem, names: [String], routeChoices: [CPRouteChoice]) -> CPTrip {
+        destination.name = names.first
+        let trip = CPTrip(origin: origin, destination: destination, routeChoices: routeChoices)
+        if !names.isEmpty { _ = rename(trip, names) }
+        return trip
+    }
+
+    /// Gives a trip under way other names; false where CarPlay cannot (iOS 26.4 and later): a new trip is needed.
+    static func rename(_ trip: CPTrip, _ names: [String]) -> Bool {
+        if #available(iOS 26.4, *) { return false }
+        if #available(iOS 17.4, *) { trip.destinationNameVariants = names }
+        return true
+    }
+
+    /// The next stop or what is shown of it changed: the trip's names follow.
     private func updateLine(_ trip: CPTrip) {
-        let line = nav.stopsLeft.first.flatMap { stopLine($0) }
-        guard line != lineShown else { return }
-        lineShown = line
-        if let line { setLine(trip, line) } else if #available(iOS 17.4, *) {
-            trip.destinationNameVariants = nav.stopsLeft.first.map { [texts.stopName($0)] }
-        }
+        guard let stop = nav.stopsLeft.first else { return }
+        let names = destinationNames(stop)
+        guard names != namesShown else { return }
+        namesShown = names
+        guard !Self.rename(trip, names), let s = session else { return }
+        s.finishTrip()
+        session = nil
+        self.trip = nil
+        startSession()
     }
 
     private func displayChanged() {
-        if let t = trip { lineShown = nil; updateLine(t) }
+        if let t = trip { updateLine(t) }
         let d = display.display
         if !d.showsStop, let c = card { closeCard(c.template) }
         if !d.showsList, let l = stopList { stopList = nil; pop(l) }
