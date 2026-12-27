@@ -1,0 +1,70 @@
+name: Publish npm packages
+
+# The release is created by GITHUB_TOKEN, so a release event would not trigger
+# another workflow. Run on the default branch after the upload workflow succeeds.
+on:
+  workflow_run:
+    workflows: ['publish release']
+    types: [completed]
+    branches: ['upload/**']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing sNav release (x.y.z) to verify or retry'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: snav-npm-${{ github.event.workflow_run.head_branch || inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11 --ignore-scripts
+      - name: Verify all three tarballs before publishing any of them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.workflow_run.head_branch }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version=${VERSION:-${SOURCE#upload/}}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          gh release download "$version" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -p '*.tgz'
+          for name in snav snav-react snav-react-native; do
+            file="superrouteca-$name-$version.tgz"
+            awk -v f="$file" '$2 == f {print $1 "  " f}' SHA256SUMS | sha256sum --check --strict -
+            tar -xOzf "$file" package/package.json | jq -e --arg n "@superrouteca/$name" --arg v "$version" \
+              '.name == $n and .version == $v'
+          done
+      - name: Publish with npm trusted publishing
+        run: |
+          set -euo pipefail
+          for name in snav snav-react snav-react-native; do
+            file="./superrouteca-$name-$VERSION.tgz"
+            pkg="@superrouteca/$name@$VERSION"
+            if integrity=$(npm view "$pkg" dist.integrity); then
+              [[ "$integrity" == "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" ]] ||
+                { echo "::error::$pkg already exists with different contents"; exit 1; }
+              echo "$pkg already published and verified"
+            else
+              npm publish "$file" --access public --ignore-scripts --provenance=false
+            fi
+          done
