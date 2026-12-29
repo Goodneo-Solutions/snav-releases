@@ -17,14 +17,20 @@ public struct SNavLiveActivityAttributes: ActivityAttributes {
 }
 
 /// The ready Live Activity widget: add `SNavLiveActivityWidget()` to the Widget Extension's `WidgetBundle`.
-/// `stopsLeft` words the stops left (default English, "3 stops left").
+/// The texts come in the run's language with the content; `stopsLeft` words the stops left the app's own way.
 @available(iOS 16.2, *)
 public struct SNavLiveActivityWidget: Widget {
-    let stopsLeft: @Sendable (Int) -> String?
+    let stopsLeft: (@Sendable (Int) -> String?)?
     let tint: Color
 
     public init() {
-        self.init(tint: Color(red: 0x25 / 255, green: 0x63 / 255, blue: 0xEB / 255), stopsLeft: { SNavLockScreenFormat.stopsLeft($0) })
+        self.init(tint: Color(red: 0x25 / 255, green: 0x63 / 255, blue: 0xEB / 255))
+    }
+
+    /// The colour alone; the stops left in the run's language.
+    public init(tint: Color) {
+        self.tint = tint
+        self.stopsLeft = nil
     }
 
     public init(tint: Color, stopsLeft: @escaping @Sendable (Int) -> String?) {
@@ -34,7 +40,7 @@ public struct SNavLiveActivityWidget: Widget {
 
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: SNavLiveActivityAttributes.self) { context in
-            SNavLiveActivityLockView(state: context.state, stopsLeft: stopsLeft(context.state.stopsLeft), tint: tint)
+            SNavLiveActivityLockView(state: context.state, stopsLeft: stopsLeft.map { $0(context.state.stopsLeft) } ?? context.state.shownStopsLeft, tint: tint)
                 .activityBackgroundTint(Color.black.opacity(0.75))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -46,7 +52,7 @@ public struct SNavLiveActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(SNavLockScreenFormat.distance(s.distanceM, miles: s.miles)).font(.headline)
+                        Text(s.shownDistance).font(.headline)
                         Text(s.arrival, style: .time).font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -54,14 +60,14 @@ public struct SNavLiveActivityWidget: Widget {
                     Text(s.stopLabel).font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if let line = SNavLockScreenFormat.maneuverLine(s.maneuverText, distanceM: s.maneuverDistanceM, miles: s.miles) {
+                    if let line = s.shownManeuver {
                         Text(line).font(.subheadline).lineLimit(2)
                     }
                 }
             } compactLeading: {
                 Image(systemName: SNavLockScreenFormat.symbol(s.maneuverType)).foregroundColor(tint)
             } compactTrailing: {
-                Text(SNavLockScreenFormat.distance(s.distanceM, miles: s.miles)).font(.caption2)
+                Text(s.shownDistance).font(.caption2)
             } minimal: {
                 Image(systemName: SNavLockScreenFormat.symbol(s.maneuverType)).foregroundColor(tint)
             }
@@ -88,8 +94,8 @@ struct SNavLiveActivityLockView: View {
                     Spacer()
                     Text(state.arrival, style: .time).font(.headline)
                 }
-                Text(SNavLockScreenFormat.distance(state.distanceM, miles: state.miles)).font(.subheadline)
-                if let line = SNavLockScreenFormat.maneuverLine(state.maneuverText, distanceM: state.maneuverDistanceM, miles: state.miles) {
+                Text(state.shownDistance).font(.subheadline)
+                if let line = state.shownManeuver {
                     Text(line).font(.footnote).lineLimit(2)
                 }
                 if let stopsLeft {

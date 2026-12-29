@@ -633,7 +633,7 @@ public final class NavController: ObservableObject {
             manager = SNavLiveActivityManager()
             liveActivity = manager
         }
-        manager.show(state.map { $0.liveActivityContent(label: lockScreenLabel($0), miles: units == "miles") })
+        manager.show(state.map { $0.liveActivityContent(label: lockScreenLabel($0), miles: units == "miles").localized(language) })
         #endif
     }
 

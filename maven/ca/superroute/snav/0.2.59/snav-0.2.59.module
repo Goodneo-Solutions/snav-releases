@@ -1,0 +1,159 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ca.superroute",
+    "module": "snav",
+    "version": "0.2.59",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.65"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "stts",
+          "version": {
+            "requires": "0.1.7"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.59.aar",
+          "url": "snav-0.2.59.aar",
+          "size": 2256871,
+          "sha512": "8ff10e15bc61a7ec78a676d4c28cedd9b73b98d2ee6f39859e322060a0c10b374b80e8319c61ce9f374135b1c8833f9321d8f11416f067cd69be4ff05867c79c",
+          "sha256": "57c179f6570518702fd470518d9a354c21e2804390b3e6ff40c7e58f29aae92f",
+          "sha1": "db91c4fcc5b01bb93ae4f4f8bd4f05dc430c5737",
+          "md5": "ebe048117f487b30d5fc572b60ee4ff1"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "com.google.code.gson",
+          "module": "gson",
+          "version": {
+            "requires": "2.10.1"
+          }
+        },
+        {
+          "group": "androidx.core",
+          "module": "core",
+          "version": {
+            "requires": "1.13.1"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "smap",
+          "version": {
+            "requires": "1.6.65"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "ca.superroute",
+          "module": "stts",
+          "version": {
+            "requires": "0.1.7"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.20"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "snav-0.2.59.aar",
+          "url": "snav-0.2.59.aar",
+          "size": 2256871,
+          "sha512": "8ff10e15bc61a7ec78a676d4c28cedd9b73b98d2ee6f39859e322060a0c10b374b80e8319c61ce9f374135b1c8833f9321d8f11416f067cd69be4ff05867c79c",
+          "sha256": "57c179f6570518702fd470518d9a354c21e2804390b3e6ff40c7e58f29aae92f",
+          "sha1": "db91c4fcc5b01bb93ae4f4f8bd4f05dc430c5737",
+          "md5": "ebe048117f487b30d5fc572b60ee4ff1"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snav-0.2.59-sources.jar",
+          "url": "snav-0.2.59-sources.jar",
+          "size": 148309,
+          "sha512": "1e05692298619d07ef01b7787e2c2e7f4435f790d406d318fae9b7074103ad764c607d9462ce0ba68fb1bdc1cc8acee94a625c3d334121565abb0b6e9c915885",
+          "sha256": "be1abeba0fb4418dcdf17ba1d04532fb24edbab8ff891a104630bb945887ddcb",
+          "sha1": "e433e5e8080bfc8bad50dac63ed95d18963e1799",
+          "md5": "aab39c55f4f2d54984e58072fe0a9c14"
+        }
+      ]
+    }
+  ]
+}
