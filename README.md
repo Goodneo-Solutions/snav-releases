@@ -60,6 +60,7 @@ All of it is written by sNav's release workflow; nothing here is edited by hand.
 
 ## Versions
 
+- **0.5.1** (2026-12-30): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/0.5.1).
 - **0.2.59** (2026-12-29): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/0.2.59).
 - **0.2.58** (2026-12-27): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/0.2.58).
 - **0.2.57** (2026-12-26): see [the release](https://github.com/Goodneo-Solutions/snav-releases/releases/tag/0.2.57).
