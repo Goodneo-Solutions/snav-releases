@@ -175,8 +175,8 @@ enum NavTrackPost {
 
     /// `body` with Superroute's route id when the router knows it and the body has none.
     static func withRouteId(_ body: JSONValue, router: NavRouter) -> JSONValue {
-        guard let r = navUnwrappedRouter(router) as? SuperrouteDriverRouter, case .object(var o) = body, o["route_id"] == nil else { return body }
-        o["route_id"] = .number(Double(r.routeId))
+        guard let r = navUnwrappedRouter(router) as? SuperrouteDriverRouter, let routeId = r.routeId, case .object(var o) = body, o["route_id"] == nil else { return body }
+        o["route_id"] = .number(Double(routeId))
         return .object(o)
     }
 }

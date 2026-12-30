@@ -121,7 +121,8 @@ enum NavHTTP {
 /// `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (`progressURL` replaces it).
 public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     public let apiBase: URL
-    public let routeId: Int64
+    public let routeId: Int64?
+    public var routeURL: URL?
     private let token: () async throws -> String
     private let session: URLSession
     private let timeout: TimeInterval
@@ -129,11 +130,13 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
     var appHeaders: [String: String] = SNavAppIdentity.current
 
     /// `apiBase` such as `https://api.superroute.ca/api`; `token` gives the driver's token for each request.
-    public init(apiBase: URL, routeId: Int64, session: URLSession = .shared, timeout: TimeInterval = 40, token: @escaping () async throws -> String) {
-        self.apiBase = apiBase; self.routeId = routeId; self.token = token; self.session = session; self.timeout = timeout
+    /// Pass `routeURL` when routing without a `routeId` (e.g. `POST {apiBase}/v1/driver/run/navigation`).
+    public init(apiBase: URL, routeId: Int64? = nil, routeURL: URL? = nil, session: URLSession = .shared, timeout: TimeInterval = 40, token: @escaping () async throws -> String) {
+        precondition(routeId != nil || routeURL != nil, "SuperrouteDriverRouter needs routeId or routeURL")
+        self.apiBase = apiBase; self.routeId = routeId; self.routeURL = routeURL; self.token = token; self.session = session; self.timeout = timeout
     }
 
-    public var url: URL { NavHTTP.url(apiBase, "v1/driver/routes/\(routeId)/navigation") }
+    public var url: URL { routeURL ?? NavHTTP.url(apiBase, "v1/driver/routes/\(routeId ?? 0)/navigation") }
 
     /// The driver's token and the app's identity.
     private func headers() async throws -> [String: String] {
@@ -163,9 +166,15 @@ public final class SuperrouteDriverRouter: NavRouter, NavConnectSink {
         return NavHTTP.probesSwitch(data)
     }
 
-    /// Progress reports (DESIGN N47): `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (the report as
-    /// the core gave it, answer `{accepted, progress}`) unless the app sets another.
-    public lazy var progressURL: URL = NavHTTP.url(apiBase, "v1/driver/routes/\(routeId)/navigation/progress")
+    /// Progress reports (DESIGN N47): `POST {apiBase}/v1/driver/routes/{routeId}/navigation/progress` (or `{routeURL}/progress`)
+    /// unless the app sets another.
+    public lazy var progressURL: URL = {
+        if let custom = routeURL {
+            let trimmed = custom.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return URL(string: "\(trimmed)/progress") ?? NavHTTP.url(apiBase, "v1/driver/run/navigation/progress")
+        }
+        return NavHTTP.url(apiBase, "v1/driver/routes/\(routeId ?? 0)/navigation/progress")
+    }()
 
     /// False on HTTP 404 or an answer `progress: false`, nil otherwise; a failure is no answer, never thrown.
     public func sendProgress(_ body: JSONValue) async throws -> Bool? {
