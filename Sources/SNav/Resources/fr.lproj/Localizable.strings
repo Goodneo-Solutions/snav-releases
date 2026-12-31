@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Poids limité à %@ plus loin. Votre véhicule est plus lourd.";
 "snav.restriction_axle_load" = "Charge à l'essieu limitée à %@ plus loin. Votre véhicule est plus lourd.";
 "snav.restriction_other" = "Route interdite plus loin. Votre véhicule n'est pas autorisé.";
+"snav.carpool_lane" = "Voie de covoiturage, %d personnes ou plus";
+"snav.carpool_lane_toll" = "Voie de covoiturage payante, %d personnes ou plus";
 "snav.route_restricted" = "Cet itinéraire emprunte une route interdite à votre véhicule.";
 "snav.unit_metres" = "%@ mètres";
 "snav.unit_feet" = "%@ pieds";

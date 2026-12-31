@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Ograniczenie masy %@ przed tobą. Twój pojazd jest cięższy.";
 "snav.restriction_axle_load" = "Ograniczenie nacisku na oś %@ przed tobą. Twój pojazd jest cięższy.";
 "snav.restriction_other" = "Zakaz wjazdu przed tobą. Twój pojazd nie może tędy jechać.";
+"snav.carpool_lane" = "Pas dla wspólnych przejazdów, co najmniej %d osoby";
+"snav.carpool_lane_toll" = "Płatny pas dla wspólnych przejazdów, co najmniej %d osoby";
 "snav.route_restricted" = "Ta trasa prowadzi drogą, po której twój pojazd nie może jechać.";
 "snav.unit_metres" = "%@ metrów";
 "snav.unit_feet" = "%@ stóp";

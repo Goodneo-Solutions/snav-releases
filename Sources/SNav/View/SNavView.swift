@@ -938,6 +938,9 @@ public struct SNavView: View {
                         // The limit ahead from 1 km (DESIGN N87).
                         if !g.freeDrive, let p = nav.progress, let chip = SNavRestrictionChip(progress: p, miles: miles, texts: texts) {
                             HStack { SNavRestrictionChipView(chip: chip, distance: texts.distance(chip.distanceM, miles: miles)); Spacer() }
+                        } else if !g.freeDrive, let p = nav.progress, let chip = SNavHovLaneChip(progress: p, texts: texts) {
+                            // The lane for full cars the route is on (DESIGN N101).
+                            HStack { SNavHovLaneChipView(chip: chip); Spacer() }
                         }
                         if let e = model.trafficCard {
                             SNavTrafficCardView(card: SNavTrafficCard(e, texts: texts), texts: texts) { model.dismissTraffic() }

@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Ograničenje mase %@ napred. Vaše vozilo je teže.";
 "snav.restriction_axle_load" = "Ograničenje osovinskog opterećenja %@ napred. Vaše vozilo je teže.";
 "snav.restriction_other" = "Zabranjen put napred. Vašem vozilu nije dozvoljen prolaz.";
+"snav.carpool_lane" = "Traka za zajedničku vožnju, najmanje %d osobe";
+"snav.carpool_lane_toll" = "Traka za zajedničku vožnju uz naplatu, najmanje %d osobe";
 "snav.route_restricted" = "Ova ruta koristi put kojim vaše vozilo ne sme da ide.";
 "snav.unit_metres" = "%@ metara";
 "snav.unit_feet" = "%@ stopa";

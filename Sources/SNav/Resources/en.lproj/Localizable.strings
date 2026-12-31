@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Weight limit %@ ahead. Your vehicle is heavier.";
 "snav.restriction_axle_load" = "Axle load limit %@ ahead. Your vehicle is heavier.";
 "snav.restriction_other" = "Restricted road ahead. Your vehicle is not allowed.";
+"snav.carpool_lane" = "Carpool lane, %d or more people";
+"snav.carpool_lane_toll" = "Toll carpool lane, %d or more people";
 "snav.route_restricted" = "This route uses a road your vehicle is not allowed on.";
 "snav.unit_metres" = "%@ metres";
 "snav.unit_feet" = "%@ feet";

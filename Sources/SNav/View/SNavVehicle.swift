@@ -127,6 +127,51 @@ struct SNavRestrictionChipView: View {
     }
 }
 
+/// The lane for full cars the route is on, as the view's chip shows it (DESIGN N101) when no limit is shown: "HOV 2+",
+/// with a toll "HOT 3+", as on the road's signs.
+public struct SNavHovLaneChip: Equatable, Sendable {
+    public var text: String
+    /// What the screen reader says.
+    public var label: String
+
+    public init?(progress p: NavProgress, texts: SNavTexts) {
+        guard let h = p.hovLane else { return nil }
+        text = "\(h.toll ? "HOT" : "HOV") \(h.people)+"
+        label = h.toll ? texts.carpoolLaneToll(h.people) : texts.carpoolLane(h.people)
+    }
+}
+
+/// The chip of a lane for full cars (DESIGN N101): the lane's diamond and its sign.
+struct SNavHovLaneChipView: View {
+    let chip: SNavHovLaneChip
+
+    private struct Diamond: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                p.move(to: CGPoint(x: r.midX, y: r.minY))
+                p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+                p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+                p.addLine(to: CGPoint(x: r.minX, y: r.midY))
+                p.closeSubpath()
+            }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Diamond().stroke(style: StrokeStyle(lineWidth: 2.5, lineJoin: .round)).frame(width: 13, height: 22)
+            Text(chip.text).font(.system(size: 17, weight: .bold)).lineLimit(1)
+        }
+        .foregroundColor(Color(red: 0x11 / 255, green: 0x18 / 255, blue: 0x27 / 255))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .shadow(radius: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(chip.label)
+    }
+}
+
 /// The truck's profile chip (DESIGN N86): in the overview and the settings sheet.
 struct SNavTruckChipView: View {
     let text: String

@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Gewichtsbeperking van %@ verderop. Uw voertuig is zwaarder.";
 "snav.restriction_axle_load" = "Asdrukbeperking van %@ verderop. Uw voertuig is zwaarder.";
 "snav.restriction_other" = "Verboden weg verderop. Uw voertuig is niet toegestaan.";
+"snav.carpool_lane" = "Carpoolstrook, %d of meer personen";
+"snav.carpool_lane_toll" = "Carpoolstrook met tol, %d of meer personen";
 "snav.route_restricted" = "Deze route gebruikt een weg waar uw voertuig niet mag rijden.";
 "snav.unit_metres" = "%@ meter";
 "snav.unit_feet" = "%@ voet";

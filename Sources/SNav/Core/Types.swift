@@ -306,11 +306,13 @@ public struct NavLeg: Decodable, Equatable, Sendable {
     public var arrivalSide: String?
     /// The stretches with limits for vehicles (DESIGN N87, N88), as sPath gave them; empty when the answer has none.
     public var restrictions: [NavRestrictionStretch] = []
+    /// The stretches on lanes for full cars (DESIGN N101); empty when the leg uses none.
+    public var hovLanes: [NavHovLaneStretch] = []
 
     public var shapeM: Double { cum.last ?? 0 }
 
     enum CodingKeys: String, CodingKey { case shape, cum, maneuvers, lengthM = "length_m", timeS = "time_s", speedLimits = "speed_limits", tunnels
-        case congestion, trafficEvents = "traffic_events", arrivalSide = "arrival_side", restrictions
+        case congestion, trafficEvents = "traffic_events", arrivalSide = "arrival_side", restrictions, hovLanes = "hov_lanes"
     }
 
     public init(from decoder: Decoder) throws {
@@ -326,6 +328,7 @@ public struct NavLeg: Decodable, Equatable, Sendable {
         trafficEvents = ((try? c.decodeIfPresent([NavTrafficEvent].self, forKey: .trafficEvents)) ?? nil) ?? []
         arrivalSide = (try? c.decodeIfPresent(String.self, forKey: .arrivalSide)) ?? nil
         restrictions = ((try? c.decodeIfPresent([NavRestrictionStretch].self, forKey: .restrictions)) ?? nil) ?? []
+        hovLanes = ((try? c.decodeIfPresent([NavHovLaneStretch].self, forKey: .hovLanes)) ?? nil) ?? []
     }
 }
 
@@ -435,6 +438,8 @@ public struct NavProgress: Decodable, Equatable, Sendable {
     public var costing = ""
     /// The next stretch with a limit for vehicles within 2 km along the route (DESIGN N87); nil when none.
     public var restrictionAhead: NavRestrictionAhead?
+    /// The lane for full cars the route is on here (DESIGN N101); nil on an ordinary road.
+    public var hovLane: NavHovLane?
 
     /// A bicycle or on foot (DESIGN N85).
     public var slowCosting: Bool { NavVehicle.isSlow(costing) }
@@ -445,7 +450,7 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         case stopStates = "stop_states", lanes, sign, speedLimitKph = "speed_limit_kph", estimated
         case returnToRoute = "return_to_route", roadName = "road_name", calm
         case camera, averageZone = "average_zone", trafficAhead = "traffic_ahead"
-        case arrivalSide = "arrival_side", junction, vehicle, costing, restrictionAhead = "restriction_ahead"
+        case arrivalSide = "arrival_side", junction, vehicle, costing, restrictionAhead = "restriction_ahead", hovLane = "hov_lane"
     }
 
     public init(from decoder: Decoder) throws {
@@ -476,6 +481,7 @@ public struct NavProgress: Decodable, Equatable, Sendable {
         vehicle = (try? c.decodeIfPresent(NavVehicle.self, forKey: .vehicle)) ?? nil
         costing = ((try? c.decodeIfPresent(String.self, forKey: .costing)) ?? nil) ?? ""
         restrictionAhead = (try? c.decodeIfPresent(NavRestrictionAhead.self, forKey: .restrictionAhead)) ?? nil
+        hovLane = (try? c.decodeIfPresent(NavHovLane.self, forKey: .hovLane)) ?? nil
     }
 }
 

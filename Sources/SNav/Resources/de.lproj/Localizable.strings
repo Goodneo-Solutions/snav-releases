@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Gewichtsbegrenzung %@ voraus. Ihr Fahrzeug ist schwerer.";
 "snav.restriction_axle_load" = "Achslastbegrenzung %@ voraus. Ihr Fahrzeug ist schwerer.";
 "snav.restriction_other" = "Gesperrte Straße voraus. Ihr Fahrzeug ist nicht zugelassen.";
+"snav.carpool_lane" = "Fahrgemeinschaftsspur, mindestens %d Personen";
+"snav.carpool_lane_toll" = "Gebührenpflichtige Fahrgemeinschaftsspur, mindestens %d Personen";
 "snav.route_restricted" = "Diese Route nutzt eine Straße, die Ihr Fahrzeug nicht befahren darf.";
 "snav.unit_metres" = "%@ Meter";
 "snav.unit_feet" = "%@ Fuß";

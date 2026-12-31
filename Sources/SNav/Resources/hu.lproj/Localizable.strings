@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "%@ súlykorlátozás következik. A jármű nehezebb.";
 "snav.restriction_axle_load" = "%@ tengelyterhelés-korlátozás következik. A jármű nehezebb.";
 "snav.restriction_other" = "Korlátozott út következik. A jármű nem hajthat be.";
+"snav.carpool_lane" = "Telekocsisáv, legalább %d személy";
+"snav.carpool_lane_toll" = "Fizetős telekocsisáv, legalább %d személy";
 "snav.route_restricted" = "Ez az útvonal olyan utat használ, amelyen a jármű nem közlekedhet.";
 "snav.unit_metres" = "%@ méter";
 "snav.unit_feet" = "%@ láb";

@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Omezení hmotnosti %@ před vámi. Vaše vozidlo je těžší.";
 "snav.restriction_axle_load" = "Omezení zatížení nápravy %@ před vámi. Vaše vozidlo je těžší.";
 "snav.restriction_other" = "Zakázaná silnice před vámi. Vaše vozidlo tudy nesmí.";
+"snav.carpool_lane" = "Pruh pro spolujízdu, nejméně %d osoby";
+"snav.carpool_lane_toll" = "Zpoplatněný pruh pro spolujízdu, nejméně %d osoby";
 "snav.route_restricted" = "Tato trasa vede po silnici, po které vaše vozidlo nesmí jet.";
 "snav.unit_metres" = "%@ metrů";
 "snav.unit_feet" = "%@ stop";

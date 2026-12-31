@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Límite de peso de %@ más adelante. Su vehículo es más pesado.";
 "snav.restriction_axle_load" = "Límite de carga por eje de %@ más adelante. Su vehículo es más pesado.";
 "snav.restriction_other" = "Vía restringida más adelante. Su vehículo no está permitido.";
+"snav.carpool_lane" = "Carril de alta ocupación, %d personas o más";
+"snav.carpool_lane_toll" = "Carril de alta ocupación de pago, %d personas o más";
 "snav.route_restricted" = "Esta ruta usa una vía por la que su vehículo no puede circular.";
 "snav.unit_metres" = "%@ metros";
 "snav.unit_feet" = "%@ pies";

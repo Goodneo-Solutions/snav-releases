@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Limite de peso de %@ à frente. O seu veículo é mais pesado.";
 "snav.restriction_axle_load" = "Limite de carga por eixo de %@ à frente. O seu veículo é mais pesado.";
 "snav.restriction_other" = "Estrada proibida à frente. O seu veículo não é permitido.";
+"snav.carpool_lane" = "Via para veículos com %d ou mais pessoas";
+"snav.carpool_lane_toll" = "Via com portagem para veículos com %d ou mais pessoas";
 "snav.route_restricted" = "Este percurso usa uma estrada proibida ao seu veículo.";
 "snav.unit_metres" = "%@ metros";
 "snav.unit_feet" = "%@ pés";

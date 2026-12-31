@@ -44,6 +44,8 @@ public final class NavController: ObservableObject {
     @Published public private(set) var alternatives: [AlternativeRoute] = []
     /// The roads avoided (N36), as given to `start` or `setAvoid`.
     @Published public private(set) var avoid: [NavAvoid] = []
+    /// The lanes for full cars the driver may use (N100), as given to `setLanes`; kept from run to run.
+    @Published public private(set) var lanes = NavLanes()
     /// A long straight stretch (N49; only with `NavOptions.power` saving): the map draws less often, and the app may
     /// slow its own work — its location updates are its own, sNav never changes them. `onCalm` on a change.
     @Published public private(set) var calm = false
@@ -222,7 +224,8 @@ public final class NavController: ObservableObject {
                       alternatives: Int = 0, avoid: [NavAvoid] = [], vehicle: NavVehicle? = nil) async throws {
         guard !disposed else { throw NavRouteError("sNav: the controller was disposed") }
         let params = StartParams(from: from, heading: heading, stops: stops, costing: costing, language: language, units: units, extra: extra,
-                                 alternatives: max(0, min(2, alternatives)), avoid: avoid.map(\.rawValue), vehicle: vehicle)
+                                 alternatives: max(0, min(2, alternatives)), avoid: avoid.map(\.rawValue), vehicle: vehicle,
+                                 lanes: lanes.isEmpty ? nil : lanes)
         let body = try JSONEncoder().encode(params)
         self.units = units
         self.avoid = avoid
@@ -299,6 +302,14 @@ public final class NavController: ObservableObject {
         guard !disposed, let body = try? JSONEncoder().encode(avoid.map(\.rawValue)) else { return }
         self.avoid = avoid
         handle(core.setAvoid(body))
+    }
+
+    /// The lanes for full cars the driver may use from now on (N100): before `start` they go with it; while guiding, a
+    /// new route (nothing when unchanged).
+    public func setLanes(_ lanes: NavLanes) {
+        guard !disposed, let body = try? JSONEncoder().encode(lanes) else { return }
+        self.lanes = lanes
+        handle(core.setLanes(body))
     }
 
     /// Speed cameras on or off (DESIGN N57, N58), also while guiding: on, the progress carries `camera` /
@@ -699,6 +710,7 @@ private struct StartParams: Encodable {
     var alternatives: Int
     var avoid: [String]
     var vehicle: NavVehicle?
+    var lanes: NavLanes?
 }
 
 private struct FreeDriveParams: Encodable {

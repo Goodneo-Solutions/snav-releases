@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "前方限重%@，您的車輛超重。";
 "snav.restriction_axle_load" = "前方軸重限制%@，您的車輛超重。";
 "snav.restriction_other" = "前方道路禁止您的車輛通行。";
+"snav.carpool_lane" = "共乘車道，至少 %d 人";
+"snav.carpool_lane_toll" = "收費共乘車道，至少 %d 人";
 "snav.route_restricted" = "此路線經過您的車輛不得通行的道路。";
 "snav.unit_metres" = "%@公尺";
 "snav.unit_feet" = "%@英尺";

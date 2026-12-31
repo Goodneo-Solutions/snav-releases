@@ -390,6 +390,53 @@ public enum NavAvoid: String, Codable, CaseIterable, Sendable {
     case tolls, highways, ferries, unpaved
 }
 
+/// The lanes for full cars the driver may use (DESIGN N100, `NavController.setLanes`); a part left nil is no choice and
+/// is not sent (Superroute then uses the driver's saved choice, else the route's own options; the Open Platform none).
+public struct NavLanes: Codable, Equatable, Hashable, Sendable {
+    /// People in the car, 1–3 (3: three or more): from 2 a route may use carpool (HOV) lanes. For a car only.
+    public var occupants: Int?
+    /// Carpool lanes that charge a toll (HOT) may be used; never while tolls are avoided.
+    public var hotLanes: Bool?
+
+    public init(occupants: Int? = nil, hotLanes: Bool? = nil) { self.occupants = occupants; self.hotLanes = hotLanes }
+
+    /// Nothing chosen.
+    public var isEmpty: Bool { occupants == nil && hotLanes == nil }
+
+    enum CodingKeys: String, CodingKey { case occupants, hotLanes = "hot_lanes" }
+}
+
+/// A lane for full cars (DESIGN N101): the people a car needs (2 or 3), and whether it charges a toll (HOT).
+public struct NavHovLane: Codable, Equatable, Hashable, Sendable {
+    public var people: Int
+    public var toll: Bool
+
+    public init(people: Int, toll: Bool = false) { self.people = people; self.toll = toll }
+}
+
+/// A run of shape segments on a lane for full cars (DESIGN N101): `[begin, end, {people, toll}]`.
+public struct NavHovLaneStretch: Codable, Equatable, Hashable, Sendable {
+    public var begin: Int
+    public var end: Int
+    public var lane: NavHovLane
+
+    public init(_ begin: Int, _ end: Int, _ lane: NavHovLane) { self.begin = begin; self.end = end; self.lane = lane }
+
+    public init(from decoder: Decoder) throws {
+        var a = try decoder.unkeyedContainer()
+        begin = try a.decode(Int.self)
+        end = try a.decode(Int.self)
+        lane = try a.decode(NavHovLane.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var a = encoder.unkeyedContainer()
+        try a.encode(begin)
+        try a.encode(end)
+        try a.encode(lane)
+    }
+}
+
 /// One motion sample (DESIGN N42): the turn rate about gravity's axis (°/s, positive counter-clockwise seen from
 /// above) and the acceleration in the device's horizontal plane (m/s², gravity removed); `timeMs` on the fixes'
 /// clock.

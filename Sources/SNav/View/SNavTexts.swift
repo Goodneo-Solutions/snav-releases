@@ -103,6 +103,9 @@ public struct SNavTexts {
     public var restrictionAxleLoad: (String) -> String
     public var restrictionOther: String
     public var routeRestricted: String
+    /// A lane for full cars (DESIGN N101), for the screen reader: "Carpool lane, 2 or more people".
+    public var carpoolLane: (Int) -> String
+    public var carpoolLaneToll: (Int) -> String
     /// The figures in words: "%@ metres", "%@ feet", "%@ tonnes", "%@ tons" (US tons).
     public var unitMetres: (String) -> String
     public var unitFeet: (String) -> String
@@ -192,6 +195,9 @@ public struct SNavTexts {
         restrictionAxleLoad = f("snav.restriction_axle_load")
         restrictionOther = t("snav.restriction_other")
         routeRestricted = t("snav.route_restricted")
+        let carpool = t("snav.carpool_lane"), carpoolToll = t("snav.carpool_lane_toll")
+        carpoolLane = { String(format: carpool, $0) }
+        carpoolLaneToll = { String(format: carpoolToll, $0) }
         unitMetres = f("snav.unit_metres")
         unitFeet = f("snav.unit_feet")
         unitTonnes = f("snav.unit_tonnes")

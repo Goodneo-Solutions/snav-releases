@@ -92,6 +92,8 @@
 "snav.restriction_weight" = "Limite di peso di %@ più avanti. Il tuo veicolo è più pesante.";
 "snav.restriction_axle_load" = "Limite di carico per asse di %@ più avanti. Il tuo veicolo è più pesante.";
 "snav.restriction_other" = "Strada vietata più avanti. Il tuo veicolo non è ammesso.";
+"snav.carpool_lane" = "Corsia per il car pooling, almeno %d persone";
+"snav.carpool_lane_toll" = "Corsia per il car pooling a pagamento, almeno %d persone";
 "snav.route_restricted" = "Questo percorso usa una strada vietata al tuo veicolo.";
 "snav.unit_metres" = "%@ metri";
 "snav.unit_feet" = "%@ piedi";

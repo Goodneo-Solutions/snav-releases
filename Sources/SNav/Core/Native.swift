@@ -47,6 +47,8 @@ final class SNavNative {
 
     func setAvoid(_ avoid: Data) -> Data { SNavNative.withText(avoid) { SNavNative.take(snav_set_avoid(h, $0)) } }
 
+    func setLanes(_ lanes: Data) -> Data { SNavNative.withText(lanes) { SNavNative.take(snav_set_lanes(h, $0)) } }
+
     func startFreeDrive(_ params: Data) -> Data { SNavNative.withText(params) { SNavNative.take(snav_start_free_drive(h, $0)) } }
 
     func matchAnswer(_ id: UInt64, _ body: Data) -> Data { SNavNative.withText(body) { SNavNative.take(snav_match_answer(h, id, $0)) } }
