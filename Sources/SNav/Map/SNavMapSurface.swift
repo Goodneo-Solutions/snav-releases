@@ -48,6 +48,12 @@ public protocol SNavMapSurface: AnyObject {
     /// The overview (DESIGN N67): tracking ends (`none`), then the camera fits `points` north up and flat (bearing 0,
     /// pitch 0) with `padding` (points from each edge), easing in `seconds` (sMap's `fitBounds`).
     func showOverview(_ points: [LngLat], padding: SNavInsets, seconds: Double) async throws
+    /// Whether the map's 3D buildings are on (sMap 1.8.0 `buildings3D()`), for the destination's building (DESIGN N102).
+    var buildings3DOn: Bool { get }
+    /// The map's 3D buildings on or off, without tilting the camera (DESIGN N102).
+    func setBuildings3DOn(_ on: Bool)
+    /// The building at `at` highlighted; nil ends it (DESIGN N102).
+    func markBuilding(_ at: LngLat?)
 }
 
 /// A camera of the map (DESIGN N65): centre, zoom, bearing (degrees from north) and pitch (degrees).
@@ -77,6 +83,11 @@ public extension SNavMapSurface {
     func setTrackingCamera(zoom: Double, pitch: Double, seconds: Double) async {
         await setTrackingZoom(zoom, seconds: seconds)
     }
+
+    /// No 3D buildings (an app's own surface).
+    var buildings3DOn: Bool { false }
+    func setBuildings3DOn(_ on: Bool) {}
+    func markBuilding(_ at: LngLat?) {}
 
     /// No cap (an app's own surface): the map draws as it does.
     func setMaxFps(_ fps: Int?) async {}

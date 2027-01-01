@@ -685,6 +685,8 @@ public final class SNavCarPlayMapController: UIViewController {
             b.texts = self.texts
             b.houseNumberFor = self.houseNumberFor
             b.houseNumbers = self.houseNumbers
+            // The car's map stays plain (N102).
+            b.destinationBuildings = false
             self.binding = b
             Task { try? await b.attach() }
         }

@@ -127,6 +127,12 @@ public final class SNavSMapMacSurface: SNavMapSurface {
     /// sMap's own Swift call (1.6.20), which the page keeps when it starts again.
     public func setMaxFps(_ fps: Int?) async { await map.setMaxFps(fps) }
 
+    public var buildings3DOn: Bool { map.buildings3D().enabled }
+    public func setBuildings3DOn(_ on: Bool) { map.setBuildings3D(on, tilt: false) }
+    public func markBuilding(_ at: LngLat?) {
+        map.highlightBuilding(at.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) })
+    }
+
     /// Grey lines with their "+N min" written along them; a tap chooses (sMap's `onTap`).
     public func setAlternatives(_ id: String, _ geoJSON: JSONValue, zIndex: Int, onTap: @escaping (Int) -> Void) async throws {
         map.removeLayer(id)

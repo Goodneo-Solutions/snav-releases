@@ -216,6 +216,10 @@ final class SNavViewModel: ObservableObject {
     var junctionView = true {
         didSet { binding?.junctionView = junctionView }
     }
+    /// The destination's building (DESIGN N102): the view's `destinationBuildings`.
+    var destinationBuildings = true {
+        didSet { binding?.destinationBuildings = destinationBuildings }
+    }
     /// The junction view shows now (the binding's): the view shows its junction card meanwhile (N82).
     @Published private(set) var junctionShowing = false
 
@@ -224,6 +228,7 @@ final class SNavViewModel: ObservableObject {
         let b = SNavMapBinding(surface: surface, nav: nav)
         b.opensAtVehicle = opensAtVehicle
         b.junctionView = junctionView
+        b.destinationBuildings = destinationBuildings
         b.viewHeight = viewHeight
         b.onJunctionChange.receive(on: DispatchQueue.main).sink { [weak self] on in
             if self?.junctionShowing != on { self?.junctionShowing = on }
@@ -384,6 +389,7 @@ public struct SNavView: View {
     private var commandBannerContent: ((NavConnectCommand, @escaping () -> Void) -> AnyView)?
     private var leavesOnEnd = true
     private var junctionViewOn = true
+    private var destinationBuildingsOn = true
     private var showsJunctionCard = true
     private var junctionCardContent: ((SNavJunction) -> AnyView)?
     @StateObject private var model = SNavViewModel()
@@ -543,6 +549,16 @@ public struct SNavView: View {
         v.junctionViewOn = on
         return v
     }
+
+    /// The destination's building (DESIGN N102): within 400 m of the stop the map's 3D buildings come on by themselves and
+    /// the stop's building is highlighted, until the next stop or the end. Default true; false: none.
+    public func destinationBuildings(_ on: Bool = true) -> SNavView {
+        var v = self
+        v.destinationBuildingsOn = on
+        return v
+    }
+
+    var destinationBuildingsValue: Bool { destinationBuildingsOn }
 
     /// The junction card under the banner while the junction view shows (N82): the lanes large, the exit plate and
     /// the toward names, or a roundabout's ring with its way out and "2nd exit". Default true.
@@ -1044,6 +1060,7 @@ public struct SNavView: View {
         .onAppear {
             model.recenterAfterS = recenterAfterSeconds
             model.junctionView = junctionViewOn
+            model.destinationBuildings = destinationBuildingsOn
             model.overviewChangedHandler = overviewChanged
             model.settingsChanged = settingsChanged
             model.followingChanged = followingChanged
@@ -1067,6 +1084,7 @@ public struct SNavView: View {
         }
         .onChange(of: recenterAfterSeconds) { model.setRecenterAfter($0) }
         .onChange(of: junctionViewOn) { model.junctionView = $0 }
+        .onChange(of: destinationBuildingsOn) { model.destinationBuildings = $0 }
         .onChange(of: camerasNow != nil) { [nav] on in nav.setSpeedCameras(on) }
         .onChange(of: cameraVoiceNow) { model.cameraVoice = $0 }
         .onChange(of: trafficNow) { [nav] on in nav.setTrafficOnRoute(on) }
@@ -1576,6 +1594,12 @@ public final class SNavViewController: UIHostingController<SNavView> {
         set { rootView = rootView.junctionView(newValue) }
     }
 
+    /// The destination's building in 3D near the stop (`SNavView.destinationBuildings`, DESIGN N102); default true.
+    public var destinationBuildings: Bool {
+        get { rootView.destinationBuildingsValue }
+        set { rootView = rootView.destinationBuildings(newValue) }
+    }
+
     /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.
     public var junctionCard: Bool {
         get { rootView.junctionCardShown }
@@ -1709,6 +1733,12 @@ public final class SNavNSView: NSHostingView<SNavView> {
         set { rootView = rootView.junctionView(newValue) }
     }
 
+    /// The destination's building in 3D near the stop (`SNavView.destinationBuildings`, DESIGN N102); default true.
+    public var destinationBuildings: Bool {
+        get { rootView.destinationBuildingsValue }
+        set { rootView = rootView.destinationBuildings(newValue) }
+    }
+
     /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.
     public var junctionCard: Bool {
         get { rootView.junctionCardShown }
@@ -1837,6 +1867,12 @@ public final class SNavViewController: NSHostingController<SNavView> {
     public var junctionView: Bool {
         get { rootView.junctionViewValue }
         set { rootView = rootView.junctionView(newValue) }
+    }
+
+    /// The destination's building in 3D near the stop (`SNavView.destinationBuildings`, DESIGN N102); default true.
+    public var destinationBuildings: Bool {
+        get { rootView.destinationBuildingsValue }
+        set { rootView = rootView.destinationBuildings(newValue) }
     }
 
     /// The junction card under the banner (`SNavView.junctionCard`, DESIGN N82); default true.

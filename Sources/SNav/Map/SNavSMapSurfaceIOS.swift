@@ -125,6 +125,12 @@ public final class SNavSMapSurface: SNavMapSurface {
 
     public func setMaxFps(_ fps: Int?) async { map.setMaxFps(fps) }
 
+    public var buildings3DOn: Bool { map.buildings3D().enabled }
+    public func setBuildings3DOn(_ on: Bool) { map.setBuildings3D(on, tilt: false) }
+    public func markBuilding(_ at: LngLat?) {
+        map.highlightBuilding(at.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) })
+    }
+
     private var markerLayers = Set<String>()
 
     /// sMap's custom markers (G1), one view per stop kept by its id and made again when its properties change.

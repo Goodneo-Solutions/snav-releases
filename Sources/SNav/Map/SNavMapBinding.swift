@@ -355,6 +355,14 @@ public final class SNavMapBinding {
     /// The height of the map view (points), for the junction view's fit; 0 unknown (a phone's is assumed).
     public var viewHeight = 0.0
 
+    /// The destination's building (DESIGN N102; default true, false on CarPlay): within 400 m of the stop the map's 3D
+    /// buildings come on by themselves and the stop's building is highlighted; at the next stop or the end the map is as
+    /// it was. Buildings the person had on stay on.
+    public var destinationBuildings = true { didSet { if !destinationBuildings { buildings.end() } } }
+    /// Whether the 3D buildings on the map now were turned on by sNav (N102), not by the person.
+    public var destinationBuildingsShowing: Bool { buildings.showing }
+    private lazy var buildings = SNavDestinationBuildings(surface)
+
     /// Loaded street labels on the final approach. Supported on the iOS map, including CarPlay.
     public var houseNumbers = false { didSet { if !houseNumbers { endHouses() } } }
     public var houseNumberFor: ((NavStop) -> String?)?
@@ -409,6 +417,7 @@ public final class SNavMapBinding {
         nav.onAlternatives.sink { [weak self] _ in self?.enqueue(.alternatives) }.store(in: &bag)
         nav.onState.sink { [weak self] s in
             if s != .guiding { self?.endHouses() }
+            if s == .freeDrive || s == .idle { self?.buildings.end() }
             guard s == .freeDrive, let self else { return }
             self.enqueue(.clear)
             // No route to show: back to following.
@@ -426,6 +435,7 @@ public final class SNavMapBinding {
     public func detach() async {
         attached = false
         endHouses(restore: false)
+        buildings.end()
         bag.removeAll()
         queue.removeAll()
         disarmRecenter()
@@ -647,6 +657,10 @@ public final class SNavMapBinding {
             try await surface.pushLocation(lat: s.point.lat, lng: s.point.lng, course: s.bearing, timeMs: Int64(Date().timeIntervalSince1970 * 1000))
         }
         guard let r = nav.route else { return }
+        // A stop reached is off the stops left before the progress turns to the next leg: the distance is then the old leg's.
+        if destinationBuildings, attached, r.legs.count - p.leg == nav.stopsLeft.count {
+            buildings.update(nav.stopsLeft.first, leftM: p.legLeftM, estimated: p.estimated)
+        }
         let next = SNavMapPlan.nextManeuver(r, p)
         if let a = SNavMapPlan.arrow(r, p) {
             if arrowFor != p.maneuver + 1 {

@@ -3,8 +3,8 @@
   <groupId>ca.superroute</groupId>
   <artifactId>snav-car</artifactId>
   <versioning>
-    <latest>0.5.5</latest>
-    <release>0.5.5</release>
+    <latest>0.5.6</latest>
+    <release>0.5.6</release>
     <versions>
       <version>0.2.6</version>
       <version>0.2.7</version>
@@ -36,7 +36,8 @@
       <version>0.5.1</version>
       <version>0.5.2</version>
       <version>0.5.5</version>
+      <version>0.5.6</version>
     </versions>
-    <lastUpdated>20270101011009</lastUpdated>
+    <lastUpdated>20270101080141</lastUpdated>
   </versioning>
 </metadata>
