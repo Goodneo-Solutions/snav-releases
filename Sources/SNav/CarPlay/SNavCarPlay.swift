@@ -100,6 +100,10 @@ public final class SNavCarPlay: NSObject {
         o.roadAttributes?.info = false
         o.traffic?.control = false
         o.traffic?.info = false
+        o.transit?.control = false
+        o.transit?.info = false
+        o.places?.control = false
+        o.places?.info = false
         return o
     }
 

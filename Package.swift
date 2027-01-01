@@ -1,12 +1,12 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// sNav for iOS and macOS, release 0.5.2. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
+// sNav for iOS and macOS, release 0.5.5. Written by sNav's release workflow (docs/DESIGN.md N22); do not edit
 // by hand. SNav: the navigation controller, the routers, the map binding over the sMap SDK, the voice (over sTTS,
 // the STTS package of stts-releases) and the guidance view, over SNavCore (the Rust core, snav_core.xcframework).
 // Documentation:
 // https://open.superroute.ca/developer/snav
-let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.5.2"
+let release = "https://github.com/Goodneo-Solutions/snav-releases/releases/download/0.5.5"
 
 let package = Package(
     name: "SNav",
@@ -19,7 +19,7 @@ let package = Package(
         .library(name: "SNavLiveActivity", targets: ["SNavLiveActivity"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/Goodneo-Solutions/smap-sdk-releases", exact: "1.6.65"),
+        .package(url: "https://github.com/Goodneo-Solutions/smap-sdk-releases", exact: "1.7.8"),
         // sTTS (Superroute's text-to-speech, split out of sNav): the voice's engine, speaker and voice choice.
         .package(url: "https://github.com/Goodneo-Solutions/stts-releases", exact: "0.1.7"),
     ],
@@ -27,7 +27,7 @@ let package = Package(
         .binaryTarget(
             name: "SNavCore",
             url: "\(release)/snav_core.xcframework.zip",
-            checksum: "343e2f8d8f4870c408a5462e8365216bd39a30895ab4aba8379c25ba222d3757"
+            checksum: "76cf7fa70c37f2ef1e9bfc2240f323ef25088d25bd74dd9c1364fceb1e877d7c"
         ),
         .target(name: "SNavLiveActivity", path: "Sources/SNavLiveActivity"),
         .target(
